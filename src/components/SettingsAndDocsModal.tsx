@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LogOut, ShieldCheck, X } from 'lucide-react';
 import { useCopilot } from '../lib/store';
 import type { AccentColor, FontFamilyOption, FontScaleOption, ThemePreference, UserSettings } from '../types/app';
@@ -32,6 +32,13 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
   const [tab, setTab] = useState<'prefs' | 'conta' | 'guia'>('prefs');
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [draft, setDraft] = useState<UserSettings>(profile.settings);
+
+  useEffect(() => {
+    if (open) {
+      setDisplayName(profile.displayName);
+      setDraft(profile.settings);
+    }
+  }, [open, profile.displayName, profile.settings]);
 
   if (!open) return null;
 

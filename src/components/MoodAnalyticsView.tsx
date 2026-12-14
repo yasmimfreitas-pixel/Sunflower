@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCopilot } from '../lib/store';
 import type { MoodMetricsMap } from '../types/app';
 import { CuteGhostIcon } from './GhostIcons';
@@ -15,6 +15,10 @@ export const MoodAnalyticsView: React.FC = () => {
   const { todayLog, historyLogs, updateMoodMetrics, showNudge } = useCopilot();
   const [range, setRange] = useState<'week' | 'month'>('week');
   const [draft, setDraft] = useState<MoodMetricsMap>(todayLog.moodMetrics);
+
+  useEffect(() => {
+    setDraft(todayLog.moodMetrics);
+  }, [todayLog.dateKey, todayLog.moodMetrics]);
 
   const chartLogs = useMemo(() => {
     const limitCount = range === 'week' ? 7 : 30;

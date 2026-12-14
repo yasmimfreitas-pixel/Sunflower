@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Clock, Plus, Trash2, X } from 'lucide-react';
 import { useCopilot } from '../lib/store';
 import { BLUEPRINT_LIMITS } from '../types/app';
@@ -23,6 +23,12 @@ export const MedicationsModal: React.FC<MedicationsModalProps> = ({ open, onClos
   const [time, setTime] = useState('08:00');
   const [note, setNote] = useState('');
   const [showForm, setShowForm] = useState(medications.length === 0);
+
+  useEffect(() => {
+    if (open) {
+      setShowForm(medications.length === 0);
+    }
+  }, [open, medications.length]);
 
   if (!open) return null;
 

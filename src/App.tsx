@@ -374,6 +374,33 @@ export default function App() {
 
 function AuthenticatedApp() {
   const { authReady, user } = useCopilot();
+  const [localGuestMode, setLocalGuestMode] = useState(() => {
+    try {
+      return sessionStorage.getItem('lume_local_guest') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (user) {
+      setLocalGuestMode(false);
+      try {
+        sessionStorage.removeItem('lume_local_guest');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [user]);
+
+  const handleContinueLocal = () => {
+    setLocalGuestMode(true);
+    try {
+      sessionStorage.setItem('lume_local_guest', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   if (!authReady) {
     return (
@@ -387,5 +414,9 @@ function AuthenticatedApp() {
     );
   }
 
-  return user ? <LumeShell /> : <GoogleLoginScreen />;
+  return user || localGuestMode ? (
+    <LumeShell />
+  ) : (
+    <GoogleLoginScreen onContinueLocal={handleContinueLocal} />
+  );
 }

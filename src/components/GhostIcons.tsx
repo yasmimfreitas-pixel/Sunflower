@@ -315,7 +315,7 @@ export const ArtworkGhostVignette: React.FC<{ className?: string }> = ({ classNa
     >
       {!imgFailed ? (
         <img
-          src="/assets/aistudio/IMG_1641_1e065d04.png"
+          src={`${import.meta.env.BASE_URL}assets/aistudio/IMG_1641_1e065d04.png`}
           alt="Ilustração de inspiração da Yasmim: fantasminha branco com florzinha amarela emergindo em ondas azuis sob nuvens claras e fundo rosa"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}

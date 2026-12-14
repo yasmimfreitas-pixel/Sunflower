@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock, Plus, Trash2, Utensils, X } from 'lucide-react';
 import { useCopilot } from '../lib/store';
 import { BLUEPRINT_LIMITS, type MealType } from '../types/app';
@@ -44,6 +44,14 @@ export const FoodDiaryModal: React.FC<FoodDiaryModalProps> = ({ open, onClose })
   const [time, setTime] = useState<string>(getDefaultTimeString);
   const [description, setDescription] = useState('');
   const [showForm, setShowForm] = useState(foodEntries.length === 0);
+
+  useEffect(() => {
+    if (open) {
+      setShowForm(foodEntries.length === 0);
+      setMealType(getDefaultMealType());
+      setTime(getDefaultTimeString());
+    }
+  }, [open, foodEntries.length]);
 
   if (!open) return null;
 

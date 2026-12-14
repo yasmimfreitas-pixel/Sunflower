@@ -12,7 +12,6 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -78,6 +77,63 @@ function daysBetweenDateKeys(a: string, b: string): number {
 
 function clampString(val: string, max: number): string {
   return val.trim().slice(0, max);
+}
+
+function getAuthErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  const msg = err instanceof Error ? err.message : '';
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1] : '';
+}
+
+function formatAuthErrorMessage(err: unknown): string {
+  const code = getAuthErrorCode(err);
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'A janela de login foi fechada antes de concluir. Tente novamente.';
+    case 'auth/cancelled-popup-request':
+      return 'Já existe uma tentativa de login em andamento. Aguarde um instante e tente novamente.';
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site (no iPhone: Ajustes > Safari > Bloquear Pop-ups) e toque novamente, ou continue no modo local abaixo.';
+    case 'auth/unauthorized-domain':
+      return `Domínio (${host || 'atual'}) ainda não autorizado no Firebase Authentication. Adicione-o em Authentication > Settings > Authorized domains ou entre no modo local abaixo.`;
+    case 'auth/network-request-failed':
+      return 'Sem conexão no momento para entrar com Google. Você pode continuar no modo local abaixo.';
+    case 'auth/operation-not-allowed':
+      return 'O login com Google precisa estar ativado em Authentication > Sign-in method no Console do Firebase.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Este ambiente não oferece suporte a pop-ups de login. Tente abrir no navegador ou use o modo local abaixo.';
+    default: {
+      const raw = err instanceof Error ? err.message : '';
+      return raw || 'Falha ao entrar com Google. Tente novamente ou continue no modo local.';
+    }
+  }
+}
+
+function hasAllRequiredSettingsKeys(s: unknown): boolean {
+  if (!s || typeof s !== 'object') return false;
+  const required = [
+    'theme',
+    'accentColor',
+    'fontFamily',
+    'fontScale',
+    'highContrast',
+    'reducedMotion',
+    'workStartHour',
+    'workEndHour',
+    'focusMinutes',
+    'showTimelineWidget',
+    'showHabitsWidget',
+    'shiftDays',
+    'studyRoutineNote',
+    'personalRoutineNote',
+  ];
+  return required.every((k) => k in s);
 }
 
 function sanitizeSettings(s: Partial<UserSettings> | undefined): UserSettings {
@@ -479,14 +535,27 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [localData, user]);
 
+  const reportFirestoreError = useCallback(
+    (err: unknown, op: OperationType, path: string | null) => {
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Diagnostic JSON already logged by handleFirestoreError; avoid crashing UI listeners/handlers
+      }
+      showNudge('Não foi possível sincronizar agora. Suas alterações serão tentadas novamente.');
+    },
+    [showNudge]
+  );
+
   // Auth readiness & profile bootstrap
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setProfileReady(false);
 
-      if (nextUser) {
-        try {
+      try {
+        if (nextUser) {
+          setAuthError(null);
           const userRef = doc(db, 'users', nextUser.uid);
           const snap = await getDoc(userRef);
           if (!snap.exists()) {
@@ -507,26 +576,39 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
             await setDoc(userRef, initialProfile);
           } else {
             const data = snap.data() as UserProfile;
+            if (!hasAllRequiredSettingsKeys(data.settings)) {
+              await updateDoc(userRef, {
+                displayName: clampString(data.displayName || 'Yasmim', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX) || 'Yasmim',
+                settings: sanitizeSettings(data.settings),
+                updatedAt: serverTimestamp(),
+              });
+            }
             if (data.lastActiveDate && daysBetweenDateKeys(data.lastActiveDate, todayKey) >= 2) {
               setWelcomeBackBanner(true);
             }
           }
           setProfileReady(true);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `users/${nextUser.uid}`);
+        } else {
+          clearCalendarAccessToken();
+          setLocalData((prev) => {
+            const lastLocal = prev.profile.lastActiveDate;
+            if (lastLocal && daysBetweenDateKeys(lastLocal, todayKey) >= 2) {
+              setWelcomeBackBanner(true);
+              return {
+                ...prev,
+                profile: { ...prev.profile, lastActiveDate: todayKey },
+              };
+            }
+            return prev;
+          });
         }
-      } else {
-        clearCalendarAccessToken();
-        const lastLocal = localData.profile.lastActiveDate;
-        if (lastLocal && daysBetweenDateKeys(lastLocal, todayKey) >= 2) {
-          setWelcomeBackBanner(true);
-          setLocalData((prev) => ({
-            ...prev,
-            profile: { ...prev.profile, lastActiveDate: todayKey },
-          }));
-        }
+      } catch (err) {
+        const message = formatAuthErrorMessage(err);
+        console.error('Erro ao inicializar sessão:', err);
+        setAuthError(message);
+      } finally {
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
     return unsub;
   }, [todayKey]);
@@ -553,7 +635,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           });
         }
       },
-      (error) => handleFirestoreError(error, OperationType.GET, userPath)
+      (error) => reportFirestoreError(error, OperationType.GET, userPath)
     );
 
     const tasksPath = `users/${uid}/tasks`;
@@ -586,7 +668,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         setRemoteTasks(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, tasksPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, tasksPath)
     );
 
     const dumpsPath = `users/${uid}/brainDumps`;
@@ -607,15 +689,14 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }))
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, dumpsPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, dumpsPath)
     );
 
     const logsPath = `users/${uid}/dailyLogs`;
     const logsQuery = query(
       collection(db, 'users', uid, 'dailyLogs'),
       where('ownerId', '==', uid),
-      orderBy('dateKey', 'desc'),
-      limit(35)
+      limit(60)
     );
     const unsubLogs = onSnapshot(
       logsQuery,
@@ -648,7 +729,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           })
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, logsPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, logsPath)
     );
 
     const shiftPath = `users/${uid}/shiftPatients`;
@@ -675,7 +756,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           })
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, shiftPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, shiftPath)
     );
 
     const booksPath = `users/${uid}/books`;
@@ -702,7 +783,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           })
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, booksPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, booksPath)
     );
 
     const medsPath = `users/${uid}/medications`;
@@ -727,7 +808,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           })
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, medsPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, medsPath)
     );
 
     const foodPath = `users/${uid}/foodEntries`;
@@ -753,7 +834,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           })
         );
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, foodPath)
+      (error) => reportFirestoreError(error, OperationType.LIST, foodPath)
     );
 
     return () => {
@@ -766,7 +847,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       unsubMeds();
       unsubFood();
     };
-  }, [authReady, uid, profileReady, todayKey]);
+  }, [authReady, uid, profileReady, todayKey, reportFirestoreError]);
 
   const profile: UserProfile = useMemo(() => {
     if (uid && remoteProfile) return remoteProfile;
@@ -782,8 +863,8 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [uid, remoteBrainDumps, localData.brainDumps]);
 
   const historyLogs: DailyLog[] = useMemo(() => {
-    if (uid) return remoteLogs;
-    return Object.values(localData.dailyLogs).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    const raw = uid ? remoteLogs : Object.values(localData.dailyLogs);
+    return [...raw].sort((a, b) => (b.dateKey || '').localeCompare(a.dateKey || ''));
   }, [uid, remoteLogs, localData.dailyLogs]);
 
   const todayLog: DailyLog = useMemo(() => {
@@ -890,7 +971,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
     },
     [uid, profile.xp, todayKey]
@@ -902,8 +983,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       await signInWithPopup(auth, googleProvider);
       showNudge('Conta Google conectada. Seus dados estão sincronizados.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao entrar com Google.';
-      setAuthError(msg);
+      setAuthError(formatAuthErrorMessage(err));
     }
   }, [showNudge]);
 
@@ -919,12 +999,13 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           'O login Apple precisa ser habilitado em Authentication > Sign-in method no Console do Firebase.'
         );
       } else {
-        setAuthError(msg || 'Não foi possível conectar com Apple.');
+        setAuthError(formatAuthErrorMessage(err));
       }
     }
   }, [showNudge]);
 
   const signOutUser = useCallback(async () => {
+    setAuthError(null);
     clearCalendarAccessToken();
     await signOut(auth);
     showNudge('Você saiu da conta sincronizada.');
@@ -952,7 +1033,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [uid, todayKey, todayLog, ensureRemoteTodayLog]
@@ -1032,7 +1113,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setPrioritySwapCandidate({ id: createdId, ...newTaskBase });
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/tasks/${createdId}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/tasks/${createdId}`);
       }
       return {};
     },
@@ -1067,7 +1148,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await awardXp(xpGain);
         showNudge(`Você já fez bastante hoje. +${xpGain} XP!`);
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [tasks, uid, awardXp, showNudge]
@@ -1108,7 +1189,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [tasks, uid]
@@ -1144,7 +1225,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${incomingTask.id}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${incomingTask.id}`);
       }
     },
     [prioritySwapCandidate, uid]
@@ -1174,7 +1255,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [tasks, uid]
@@ -1213,7 +1294,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [tasks, uid]
@@ -1246,7 +1327,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [tasks, uid]
@@ -1264,7 +1345,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'tasks', taskId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/tasks/${taskId}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/tasks/${taskId}`);
       }
     },
     [uid]
@@ -1296,7 +1377,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/brainDumps/${ref.id}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/brainDumps/${ref.id}`);
       }
     },
     [uid]
@@ -1318,7 +1399,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/brainDumps/${id}`);
+          reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/brainDumps/${id}`);
         }
       }
     },
@@ -1337,7 +1418,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'brainDumps', id));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/brainDumps/${id}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/brainDumps/${id}`);
       }
     },
     [uid]
@@ -1384,7 +1465,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           showNudge(`Cuidado essencial concluído! +${XP_REWARDS.ROUTINE} XP`);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
@@ -1421,7 +1502,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [uid, todayKey, todayLog, ensureRemoteTodayLog]
@@ -1455,7 +1536,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, uid, todayKey, ensureRemoteTodayLog]
@@ -1494,7 +1575,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/shiftPatients/${ref.id}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/shiftPatients/${ref.id}`);
       }
     },
     [shiftPatients.length, uid]
@@ -1523,7 +1604,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
       }
     },
     [shiftPatients, uid]
@@ -1552,7 +1633,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
       }
     },
     [shiftPatients, uid]
@@ -1594,7 +1675,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await awardXp(XP_REWARDS.SHIFT);
         showNudge(`Plantão concluído com cuidado! +${XP_REWARDS.SHIFT} XP`);
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/shiftPatients/${slotId}`);
       }
     },
     [shiftPatients, uid, awardXp, showNudge]
@@ -1612,7 +1693,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'shiftPatients', slotId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/shiftPatients/${slotId}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/shiftPatients/${slotId}`);
       }
     },
     [uid]
@@ -1662,7 +1743,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/books/${ref.id}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/books/${ref.id}`);
       }
     },
     [todayKey, uid]
@@ -1689,7 +1770,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/books/${bookId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/books/${bookId}`);
       }
     },
     [books, uid]
@@ -1716,7 +1797,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/books/${bookId}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/books/${bookId}`);
       }
     },
     [books, uid]
@@ -1734,7 +1815,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'books', bookId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/books/${bookId}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/books/${bookId}`);
       }
     },
     [uid]
@@ -1796,7 +1877,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           showNudge(`Cuidado essencial concluído! +${XP_REWARDS.ROUTINE} XP`);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
@@ -1832,7 +1913,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/medications/${ref.id}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/medications/${ref.id}`);
       }
     },
     [uid]
@@ -1850,7 +1931,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'medications', medId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/medications/${medId}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/medications/${medId}`);
       }
     },
     [uid]
@@ -1907,7 +1988,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           showNudge(`Cuidado essencial concluído! +${XP_REWARDS.ROUTINE} XP`);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, medications, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
@@ -1981,7 +2062,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}/foodEntries/${ref.id}`);
+        reportFirestoreError(err, OperationType.CREATE, `users/${uid}/foodEntries/${ref.id}`);
       }
     },
     [uid, todayKey, todayLog, ensureRemoteTodayLog, awardXp, showNudge]
@@ -1999,7 +2080,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await deleteDoc(doc(db, 'users', uid, 'foodEntries', entryId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/foodEntries/${entryId}`);
+        reportFirestoreError(err, OperationType.DELETE, `users/${uid}/foodEntries/${entryId}`);
       }
     },
     [uid]
@@ -2065,7 +2146,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           showNudge(`Cuidado essencial concluído! +${XP_REWARDS.ROUTINE} XP`);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
@@ -2114,7 +2195,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           showNudge(`Cuidado essencial concluído! +${XP_REWARDS.ROUTINE} XP`);
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${todayKey}`);
       }
     },
     [todayLog, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
@@ -2144,7 +2225,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
     },
     [uid]

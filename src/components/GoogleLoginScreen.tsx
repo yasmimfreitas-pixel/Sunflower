@@ -3,7 +3,11 @@ import { useCopilot } from '../lib/store';
 import { CuteGhostIcon } from './GhostIcons';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
-export const GoogleLoginScreen: React.FC = () => {
+interface GoogleLoginScreenProps {
+  onContinueLocal?: () => void;
+}
+
+export const GoogleLoginScreen: React.FC<GoogleLoginScreenProps> = ({ onContinueLocal }) => {
   const { authError, signInWithGoogle } = useCopilot();
   const [isSigningIn, setIsSigningIn] = useState(false);
 
@@ -48,9 +52,19 @@ export const GoogleLoginScreen: React.FC = () => {
             label={isSigningIn ? 'Conectando...' : 'Continuar com Google'}
           />
           {authError && (
-            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-              Não foi possível entrar: {authError}
+            <p className="text-sm text-red-600 dark:text-red-400 leading-relaxed" role="alert">
+              {authError}
             </p>
+          )}
+          {onContinueLocal && (
+            <button
+              type="button"
+              onClick={onContinueLocal}
+              className="mt-1 text-xs underline decoration-dotted underline-offset-4 min-h-[36px] px-3 rounded-lg hover:opacity-80"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Continuar neste dispositivo sem conta
+            </button>
           )}
         </div>
       </section>
