@@ -1,0 +1,6 @@
+{
+  "name": "Lume — Copiloto Neurodivergente",
+  "description": "Copiloto do cérebro para TDAH, cegueira temporal, ciclotimia e rotina médica.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

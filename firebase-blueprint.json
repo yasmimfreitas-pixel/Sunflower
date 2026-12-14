@@ -1,0 +1,443 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, XP progress, and neurodivergent accessibility/routine preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Preferred greeting name."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "User email (isolated to owner-only document)."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total non-punitive experience points earned."
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Last active YYYY-MM-DD date string used for warm welcome-back messages."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Personalization and accessibility configuration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "xp", "lastActiveDate", "settings", "createdAt", "updatedAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Single actionable step or priority task with time blindness and cyclothymia metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "archived"]
+        },
+        "isPriority": {
+          "type": "boolean"
+        },
+        "priorityOrder": {
+          "type": "integer"
+        },
+        "estimatedMinutes": {
+          "type": "integer"
+        },
+        "spentMinutes": {
+          "type": "integer"
+        },
+        "scheduledHour": {
+          "type": "integer"
+        },
+        "energyLevel": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "isOptional": {
+          "type": "boolean"
+        },
+        "substeps": {
+          "type": "array"
+        },
+        "completedSubsteps": {
+          "type": "array"
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "status",
+        "isPriority",
+        "priorityOrder",
+        "estimatedMinutes",
+        "spentMinutes",
+        "scheduledHour",
+        "energyLevel",
+        "isOptional",
+        "substeps",
+        "completedSubsteps",
+        "dueDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BrainDumpItem": {
+      "title": "BrainDumpItem",
+      "description": "Zero-friction raw thought captured via the floating + button.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "processed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "content", "processed", "createdAt", "updatedAt"]
+    },
+    "DailyLog": {
+      "title": "DailyLog",
+      "description": "Daily cyclothymia energy check-in, 5 core habits, mood metrics, and focus minutes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "energyCheckIn": {
+          "type": "string",
+          "enum": ["excellent", "good", "normal", "low", "overloaded", ""]
+        },
+        "habits": {
+          "type": "object"
+        },
+        "routineXpAwarded": {
+          "type": "boolean"
+        },
+        "moodMetrics": {
+          "type": "object"
+        },
+        "focusMinutesTotal": {
+          "type": "integer"
+        },
+        "pomodoroCycles": {
+          "type": "integer"
+        },
+        "waterCups": {
+          "type": "integer",
+          "description": "Count of 250ml water cups drunk today (0-30)."
+        },
+        "waterGoalCups": {
+          "type": "integer",
+          "description": "Daily target number of 250ml cups (1-20, default 8)."
+        },
+        "medicationsTaken": {
+          "type": "array",
+          "description": "IDs of personal medications marked taken today (max 25)."
+        },
+        "sleepHours": {
+          "type": "number",
+          "description": "Hours slept recorded for the day (0-16)."
+        },
+        "sleepGoalHours": {
+          "type": "integer",
+          "description": "Daily target sleep hours (4-12, default 8)."
+        },
+        "quickMood": {
+          "type": "string",
+          "enum": ["excellent", "good", "normal", "low", "overloaded", ""],
+          "description": "Quick mood selection via cute ghost icons."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "energyCheckIn",
+        "habits",
+        "routineXpAwarded",
+        "moodMetrics",
+        "focusMinutesTotal",
+        "pomodoroCycles",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShiftPatientSlot": {
+      "title": "ShiftPatientSlot",
+      "description": "Anonymous medical shift bed/slot checklist without any identifiable patient data (LGPD compliant).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "sector": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "checklist": {
+          "type": "object"
+        },
+        "pendingNotes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Anonymous operational pending notes for the shift bed/slot (zero PII)."
+        },
+        "shiftCompleted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "label", "sector", "checklist", "pendingNotes", "shiftCompleted", "createdAt", "updatedAt"]
+    },
+    "ReadingBook": {
+      "title": "ReadingBook",
+      "description": "Completed book log with 1-5 star rating and optional reading reflection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 1 to 5."
+        },
+        "finishedDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "author", "rating", "finishedDate", "notes", "createdAt", "updatedAt"]
+    },
+    "PersonalMedication": {
+      "title": "PersonalMedication",
+      "description": "Personal medication item with scheduled daily time for essential care check-offs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 8,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "time", "note", "createdAt", "updatedAt"]
+    },
+    "FoodEntry": {
+      "title": "FoodEntry",
+      "description": "Daily food diary entry with meal type, description, and time.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "mealType": {
+          "type": "string",
+          "enum": ["breakfast", "lunch", "snack", "dinner", "supper"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 8,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "dateKey", "mealType", "description", "time", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and personalization preferences isolated to the authenticated owner."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "User tasks and top 3 priorities."
+    },
+    "/users/{userId}/brainDumps/{dumpId}": {
+      "schema": { "$ref": "#/entities/BrainDumpItem" },
+      "description": "Unstructured brain dump captures."
+    },
+    "/users/{userId}/dailyLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyLog" },
+      "description": "Daily energy check-in, 5 core habits, mood tracking, and Pomodoro time."
+    },
+    "/users/{userId}/shiftPatients/{slotId}": {
+      "schema": { "$ref": "#/entities/ShiftPatientSlot" },
+      "description": "Anonymous medical shift patient slot checklists (zero PII)."
+    },
+    "/users/{userId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/ReadingBook" },
+      "description": "Books read and 1-5 star ratings owned by the user."
+    },
+    "/users/{userId}/medications/{medId}": {
+      "schema": { "$ref": "#/entities/PersonalMedication" },
+      "description": "Personal medication schedule items owned by the user."
+    },
+    "/users/{userId}/foodEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/FoodEntry" },
+      "description": "Personal food diary meal entries owned by the user."
+    }
+  }
+}

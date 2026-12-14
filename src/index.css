@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    /* Rosa bebê, Branco & Azul bebê — inspirado no desenho da Yasmim */
+    --bg-canvas: #fdf2f5;
+    --bg-surface: #ffffff;
+    --bg-subtle: #e7f4fb;
+    --bg-pink-soft: #fce3eb;
+    --bg-blue-soft: #dcf0fa;
+    --text-primary: #1f2430;
+    --text-secondary: #535f73;
+    --border-hairline: rgba(31, 36, 48, 0.11);
+
+    /* Azul bebê acessível (ondas do desenho) para CTAs + Azul/Rosa suaves para realces */
+    --accent: #3673a8;
+    --accent-hover: #2a5d8b;
+    --accent-fg: #ffffff;
+    --accent-soft: #dcf0fa;
+    --accent-text: #1e4f7a;
+
+    --pink-accent: #c44c6b;
+    --pink-soft: #fce2ea;
+    --pink-text: #7d253d;
+  }
+
+  .dark {
+    --bg-canvas: #141722;
+    --bg-surface: #1d2230;
+    --bg-subtle: #242c3e;
+    --bg-pink-soft: rgba(245, 173, 196, 0.15);
+    --bg-blue-soft: rgba(145, 204, 239, 0.16);
+    --text-primary: #f4f6fa;
+    --text-secondary: #b0b9cc;
+    --border-hairline: rgba(244, 246, 250, 0.12);
+
+    /* Azul bebê pastel no dark mode com texto escuro para alto contraste AA */
+    --accent: #8ecaf0;
+    --accent-hover: #a5d6f5;
+    --accent-fg: #121824;
+    --accent-soft: rgba(142, 202, 240, 0.17);
+    --accent-text: #b7dff9;
+
+    --pink-accent: #f4a8bf;
+    --pink-soft: rgba(244, 168, 191, 0.16);
+    --pink-text: #facbd9;
+  }
+
+  [data-accent="ocean"] {
+    --accent: #2c6ea3;
+    --accent-hover: #225884;
+    --accent-fg: #ffffff;
+    --accent-soft: #d9effb;
+    --accent-text: #194970;
+  }
+  .dark[data-accent="ocean"] {
+    --accent: #7ec2ec;
+    --accent-hover: #97d0f2;
+    --accent-fg: #101722;
+    --accent-soft: rgba(126, 194, 236, 0.17);
+    --accent-text: #addbf7;
+  }
+
+  [data-accent="amber"] {
+    /* Rosa bebê floral como cor principal de destaque */
+    --accent: #ba4a67;
+    --accent-hover: #9e3a54;
+    --accent-fg: #ffffff;
+    --accent-soft: #fde4ec;
+    --accent-text: #7a233b;
+  }
+  .dark[data-accent="amber"] {
+    --accent: #f4a6be;
+    --accent-hover: #f8bdd0;
+    --accent-fg: #1d1219;
+    --accent-soft: rgba(244, 166, 190, 0.18);
+    --accent-text: #fad0de;
+  }
+
+  [data-accent="lavender"] {
+    --accent: #685ea3;
+    --accent-hover: #534a87;
+    --accent-fg: #ffffff;
+    --accent-soft: #edeaf8;
+    --accent-text: #443b75;
+  }
+  .dark[data-accent="lavender"] {
+    --accent: #b3aae6;
+    --accent-hover: #c5bef0;
+    --accent-fg: #141224;
+    --accent-soft: rgba(179, 170, 230, 0.17);
+    --accent-text: #d3cdf6;
+  }
+
+  html {
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[data-font="jakarta"] {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html[data-font="hyperlegible"] {
+    font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, sans-serif;
+  }
+
+  html[data-scale="large"] {
+    font-size: 17.5px;
+  }
+
+  html[data-scale="xlarge"] {
+    font-size: 19px;
+  }
+
+  .high-contrast {
+    --border-hairline: rgba(31, 36, 48, 0.35);
+    --text-secondary: #2c3442;
+  }
+
+  .dark.high-contrast {
+    --border-hairline: rgba(255, 255, 255, 0.35);
+    --text-secondary: #d4dbe8;
+  }
+
+  .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  html[data-font="hyperlegible"] .font-display {
+    font-family: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
