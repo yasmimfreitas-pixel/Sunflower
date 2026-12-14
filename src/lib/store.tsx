@@ -552,6 +552,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setProfileReady(false);
+      setAuthReady(true);
 
       try {
         if (nextUser) {
@@ -606,8 +607,6 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const message = formatAuthErrorMessage(err);
         console.error('Erro ao inicializar sessão:', err);
         setAuthError(message);
-      } finally {
-        setAuthReady(true);
       }
     });
     return unsub;
