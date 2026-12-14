@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Check, Plus, Share2, Trash2 } from 'lucide-react';
 import { useCopilot } from '../lib/store';
 import { BLUEPRINT_LIMITS, type ShiftChecklistMap, type ShiftPatientSlot } from '../types/app';
 import { CuteGhostIcon } from './GhostIcons';
@@ -198,6 +198,45 @@ export const MedicalShiftView: React.FC = () => {
   const [slotLabel, setSlotLabel] = useState('');
   const [slotSector, setSlotSector] = useState('Enfermaria');
   const [slotNotes, setSlotNotes] = useState('');
+  const [shareMessage, setShareMessage] = useState('');
+  const [shareError, setShareError] = useState('');
+
+  const handleShare = async () => {
+    const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(new Date());
+    const slotsText = shiftPatients.length
+      ? shiftPatients
+          .map((slot) => {
+            const checklist = SHIFT_CHECKLIST_ITEMS.map(
+              (item) => `${item.label}: ${slot.checklist[item.key] ? 'concluído' : 'pendente'}`
+            ).join(' · ');
+            const notes = slot.pendingNotes?.trim();
+            return [
+              `${slot.label} — ${slot.sector || 'Plantão'}`,
+              checklist,
+              ...(notes ? [`Pendências: ${notes}`] : []),
+            ].join('\n');
+          })
+          .join('\n\n')
+      : 'Nenhum leito adicionado neste plantão.';
+    const text = `Resumo do plantão — ${date}\n\n${slotsText}`;
+
+    setShareMessage('');
+    setShareError('');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Resumo do plantão', text });
+        setShareMessage('Resumo compartilhado.');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setShareMessage('Resumo copiado para a área de transferência.');
+      } else {
+        throw new Error('Este navegador não oferece compartilhamento nem acesso à área de transferência.');
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setShareError(error instanceof Error ? error.message : 'Não foi possível compartilhar o resumo.');
+    }
+  };
 
   const handleAddPatientSlot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,16 +260,41 @@ export const MedicalShiftView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddForm((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap shrink-0"
-          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          Adicionar paciente
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
+            <Share2 className="w-4 h-4" aria-hidden="true" />
+            Compartilhar texto
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Adicionar paciente
+          </button>
+        </div>
       </header>
+
+      {shareMessage && (
+        <p className="text-sm" style={{ color: 'var(--accent-text)' }} role="status">
+          {shareMessage}
+        </p>
+      )}
+      {shareError && (
+        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+          {shareError}
+        </p>
+      )}
 
       {showAddForm && (
         <form

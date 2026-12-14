@@ -323,10 +323,10 @@ export const ArtworkGhostVignette: React.FC<{ className?: string }> = ({ classNa
         />
       ) : (
         <div
-          className="w-full h-full min-h-[220px] rounded-[1.5rem] flex items-center justify-center p-6"
+          className="w-full h-full rounded-[1.5rem] flex items-center justify-center p-6"
           style={{ backgroundColor: '#EAF6FA' }}
         >
-          <CuteGhostIcon variant="daisy" className="w-28 h-28" />
+          <CuteGhostIcon variant="daisy" className="w-20 h-20" />
         </div>
       )}
     </div>

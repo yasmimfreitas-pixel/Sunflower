@@ -10,6 +10,7 @@ import { BrainDumpModal } from './components/BrainDumpModal';
 import { DailyCheckInScreen } from './components/DailyCheckInScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CuteGhostIcon, type GhostVariant } from './components/GhostIcons';
+import { GoogleLoginScreen } from './components/GoogleLoginScreen';
 import { MedicalShiftView } from './components/MedicalShiftView';
 import { MoodAnalyticsView } from './components/MoodAnalyticsView';
 import { NowDashboardView } from './components/NowDashboardView';
@@ -85,7 +86,7 @@ function LumeShell() {
             boxShadow: isScrolled ? '0 6px 24px -12px rgba(31, 36, 48, 0.14)' : 'none',
           }}
         >
-          <div className="mx-auto max-w-6xl h-full px-4 sm:px-8 flex items-center justify-between gap-4 md:gap-8">
+          <div className="mx-auto max-w-6xl h-full px-4 sm:px-8 grid grid-cols-[1fr_auto_1fr] items-center gap-2 md:gap-8">
             {/* Zone 1: Brand Wordmark + Animated Cute Ghost */}
             <button
               type="button"
@@ -93,7 +94,7 @@ function LumeShell() {
                 setForceCheckIn(false);
                 setActiveView('agora');
               }}
-              className="group inline-flex items-center gap-2 text-xl font-semibold tracking-tight font-display whitespace-nowrap shrink-0 text-left min-h-[40px] rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="group col-start-1 inline-flex items-center gap-2 text-xl font-semibold tracking-tight font-display whitespace-nowrap shrink-0 text-left min-h-[40px] rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
@@ -112,7 +113,7 @@ function LumeShell() {
 
             {/* Mobile Dynamic Active Section Title */}
             {!needsCheckIn && (
-              <div className="md:hidden min-w-0 flex-1 flex justify-center">
+              <div className="col-start-2 md:hidden min-w-0 flex-1 flex justify-center">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.span
                     key={currentNavItem.id}
@@ -130,7 +131,10 @@ function LumeShell() {
             )}
 
             {/* Zone 2: 4-5 Concise Single-Line Nav Links with Sliding Active Indicator (Desktop) */}
-            <nav className="hidden md:flex items-center gap-7" aria-label="Navegação principal">
+            <nav
+              className="hidden md:col-start-2 md:flex items-center gap-7 justify-self-center"
+              aria-label="Navegação principal"
+            >
               {navItems.map((item) => {
                 const active = !needsCheckIn && activeView === item.id;
                 return (
@@ -171,7 +175,7 @@ function LumeShell() {
             </nav>
 
             {/* Zone 3: Single Primary Action (+ conditional PWA install) */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="col-start-3 flex items-center justify-self-end gap-2 shrink-0">
               <PWAInstallButton compact />
               <button
                 type="button"
@@ -362,8 +366,26 @@ export default function App() {
   return (
     <ErrorBoundary>
       <CopilotProvider>
-        <LumeShell />
+        <AuthenticatedApp />
       </CopilotProvider>
     </ErrorBoundary>
   );
+}
+
+function AuthenticatedApp() {
+  const { authReady, user } = useCopilot();
+
+  if (!authReady) {
+    return (
+      <main
+        className="min-h-screen flex items-center justify-center"
+        style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}
+        role="status"
+      >
+        Verificando sua sessão...
+      </main>
+    );
+  }
+
+  return user ? <LumeShell /> : <GoogleLoginScreen />;
 }

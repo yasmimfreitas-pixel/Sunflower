@@ -79,7 +79,7 @@ export const DailyCheckInScreen: React.FC<{ onSelected?: () => void }> = ({ onSe
       <div className="w-full max-w-3xl grid grid-cols-1 md:grid-cols-12 items-center gap-8 md:gap-10">
         {/* Framed artwork inspired vignette — proportioned gently alongside check-in */}
         <div className="md:col-span-5 flex flex-col items-center">
-          <ArtworkGhostVignette className="w-44 sm:w-52 md:w-full max-w-[250px] aspect-square" />
+          <ArtworkGhostVignette className="w-36 sm:w-40 md:w-full max-w-[200px] aspect-square" />
         </div>
 
         {/* Greeting & Minimalist Cute Ghost Check-in */}
