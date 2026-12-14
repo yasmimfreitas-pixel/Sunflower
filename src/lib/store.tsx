@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -78,6 +80,31 @@ function daysBetweenDateKeys(a: string, b: string): number {
 
 function clampString(val: string, max: number): string {
   return val.trim().slice(0, max);
+}
+
+function getAuthErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error || '');
+
+  if (message.includes('auth/popup-blocked')) {
+    return 'O navegador bloqueou a janela de login. Permita pop-ups ou tente novamente.';
+  }
+  if (message.includes('auth/popup-closed-by-user')) {
+    return 'Login cancelado antes da conclusão.';
+  }
+  if (message.includes('auth/unauthorized-domain')) {
+    return 'Este domínio não está autorizado no Firebase Authentication.';
+  }
+  if (message.includes('auth/operation-not-allowed')) {
+    return 'O provedor Google não está habilitado no Firebase Authentication.';
+  }
+  if (message.includes('auth/network-request-failed')) {
+    return 'Falha de conexão. Verifique sua internet e tente novamente.';
+  }
+  if (message.includes('auth/cancelled-popup-request')) {
+    return 'Outra tentativa de login está em andamento.';
+  }
+
+  return message || 'Não foi possível conectar com Google.';
 }
 
 function sanitizeSettings(s: Partial<UserSettings> | undefined): UserSettings {
@@ -481,6 +508,15 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Auth readiness & profile bootstrap
   useEffect(() => {
+    void getRedirectResult(auth).then((result) => {
+      if (result?.user) {
+        showNudge('Conta Google conectada. Seus dados estão sincronizados.');
+      }
+    }).catch((err) => {
+      const msg = err instanceof Error ? err.message : 'Falha ao concluir o login com Google.';
+      setAuthError(getAuthErrorMessage(msg));
+    });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setProfileReady(false);
@@ -513,7 +549,8 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
           setProfileReady(true);
         } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `users/${nextUser.uid}`);
+          console.error('Unable to bootstrap the authenticated user profile.', err);
+          setProfileReady(false);
         }
       } else {
         clearCalendarAccessToken();
@@ -529,7 +566,7 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setAuthReady(true);
     });
     return unsub;
-  }, [todayKey]);
+  }, [todayKey, showNudge]);
 
   // Firestore real-time listeners (strictly gated on authReady && uid && profileReady)
   const uid = user?.uid ?? null;
@@ -899,11 +936,28 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
+      if (window.location.hostname.endsWith('.github.io') || window.location.hostname === 'github.io') {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+
       await signInWithPopup(auth, googleProvider);
       showNudge('Conta Google conectada. Seus dados estão sincronizados.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao entrar com Google.';
-      setAuthError(msg);
+      const message = err instanceof Error ? err.message : String(err);
+      if (
+        message.includes('auth/popup-blocked') ||
+        message.includes('auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(getAuthErrorMessage(redirectErr));
+          return;
+        }
+      }
+      setAuthError(getAuthErrorMessage(err));
     }
   }, [showNudge]);
 
