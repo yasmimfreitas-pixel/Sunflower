@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { LogOut, ShieldCheck, X } from 'lucide-react';
+import { LogOut, Monitor, Moon, ShieldCheck, Smartphone, Sun, X } from 'lucide-react';
 import { useCopilot } from '../lib/store';
 import type { AccentColor, FontFamilyOption, FontScaleOption, ThemePreference, UserSettings } from '../types/app';
+import { IPhoneWidgetStudio } from './IPhoneWidgetStudio';
+import { ProfileAvatar } from './ProfileAvatar';
+import { ProfileAvatarPicker } from './ProfileAvatarPicker';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const WEEKDAYS_SHORT = [
@@ -14,9 +17,18 @@ const WEEKDAYS_SHORT = [
   { idx: 6, label: 'Sáb' },
 ];
 
-export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
+export type SettingsTab = 'prefs' | 'widget' | 'conta' | 'guia';
+
+export const SettingsAndDocsModal: React.FC<{
+  open: boolean;
+  initialTab?: SettingsTab;
+  onClose: () => void;
+  onOpenWidgetMode?: () => void;
+}> = ({
   open,
+  initialTab = 'prefs',
   onClose,
+  onOpenWidgetMode,
 }) => {
   const {
     profile,
@@ -29,16 +41,17 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
     showNudge,
   } = useCopilot();
 
-  const [tab, setTab] = useState<'prefs' | 'conta' | 'guia'>('prefs');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [draft, setDraft] = useState<UserSettings>(profile.settings);
 
   useEffect(() => {
     if (open) {
+      setTab(initialTab);
       setDisplayName(profile.displayName);
       setDraft(profile.settings);
     }
-  }, [open, profile.displayName, profile.settings]);
+  }, [open, initialTab, profile.displayName, profile.settings]);
 
   if (!open) return null;
 
@@ -77,7 +90,7 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
               Personalização e Acessibilidade
             </h2>
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              Adapte o Lume para o conforto visual e o ritmo do seu cérebro.
+              Adapte o Lumi para o conforto visual e o ritmo do seu cérebro.
             </p>
           </div>
           <button
@@ -92,7 +105,7 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
 
         {/* Subtabs */}
         <div
-          className="inline-flex items-center gap-1 p-1 rounded-xl border"
+          className="flex flex-wrap items-center gap-1 p-1 rounded-xl border"
           style={{
             backgroundColor: 'var(--bg-subtle)',
             borderColor: 'var(--border-hairline)',
@@ -101,6 +114,7 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
           {(
             [
               ['prefs', 'Aparência e Rotina'],
+              ['widget', 'Widget iPhone'],
               ['conta', 'Conta e PWA'],
               ['guia', 'Guia e Arquitetura'],
             ] as const
@@ -109,11 +123,12 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className="rounded-lg px-3.5 py-2 min-h-[40px] text-sm font-medium whitespace-nowrap"
+              className="rounded-lg px-3 py-2 min-h-[40px] text-xs sm:text-sm font-medium whitespace-nowrap inline-flex items-center gap-1.5"
               style={{
                 backgroundColor: tab === id ? 'var(--bg-surface)' : 'transparent',
               }}
             >
+              {id === 'widget' && <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />}
               {label}
             </button>
           ))}
@@ -121,6 +136,12 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
 
         {tab === 'prefs' && (
           <div className="space-y-5">
+            <ProfileAvatarPicker
+              value={draft.profileAvatar || ''}
+              displayName={displayName}
+              onChange={(nextAvatar) => setDraft({ ...draft, profileAvatar: nextAvatar })}
+            />
+
             <label className="block space-y-1.5">
               <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                 Como prefere ser chamada
@@ -139,24 +160,49 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
             </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              <div className="space-y-1.5">
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs font-medium"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {draft.theme === 'light' ? (
+                    <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : draft.theme === 'dark' ? (
+                    <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
                   Tema
                 </span>
-                <select
-                  value={draft.theme}
-                  onChange={(e) => setDraft({ ...draft, theme: e.target.value as ThemePreference })}
-                  className="w-full rounded-xl border px-3.5 py-2.5 min-h-[44px] text-sm"
-                  style={{
-                    backgroundColor: 'var(--bg-canvas)',
-                    borderColor: 'var(--border-hairline)',
-                  }}
-                >
-                  <option value="system">Automático do sistema</option>
-                  <option value="light">Claro (Light mode)</option>
-                  <option value="dark">Escuro (Dark mode)</option>
-                </select>
-              </label>
+                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Selecionar tema">
+                  {(
+                    [
+                      { value: 'system', label: 'Sistema', Icon: Monitor },
+                      { value: 'light', label: 'Claro', Icon: Sun },
+                      { value: 'dark', label: 'Escuro', Icon: Moon },
+                    ] as const
+                  ).map(({ value, label, Icon }) => {
+                    const active = draft.theme === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, theme: value })}
+                        aria-pressed={active}
+                        className="rounded-xl border px-2.5 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-medium transition-colors"
+                        style={{
+                          borderColor: active ? 'var(--accent)' : 'var(--border-hairline)',
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                          color: active ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
@@ -407,21 +453,42 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
 
               {user ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <div className="text-sm">
-                    Conectada como <strong>{user.email || user.displayName}</strong>
+                  <div className="flex items-center gap-3">
+                    <ProfileAvatar
+                      avatar={profile.settings.profileAvatar || ''}
+                      alt={`Foto de perfil de ${profile.displayName}`}
+                      className="w-10 h-10"
+                      iconClassName="w-7 h-7"
+                    />
+                    <div className="text-sm">
+                      Conectada como <strong>{user.email || user.displayName}</strong>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void signOutUser()}
-                    className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 min-h-[44px] text-sm font-medium"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-hairline)',
-                    }}
-                  >
-                    <LogOut className="w-4 h-4" aria-hidden="true" />
-                    Sair
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab('prefs')}
+                      className="rounded-xl border px-3.5 py-2 min-h-[44px] text-xs sm:text-sm font-medium"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      Trocar foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void signOutUser()}
+                      className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 min-h-[44px] text-sm font-medium"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      <LogOut className="w-4 h-4" aria-hidden="true" />
+                      Sair
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-3 pt-1">
@@ -460,18 +527,42 @@ export const SettingsAndDocsModal: React.FC<{ open: boolean; onClose: () => void
             >
               <h3 className="text-base font-semibold font-display">Instalar no dispositivo (PWA)</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Use o Lume como aplicativo nativo offline no Android, iPhone, iPad ou computador.
+                Use o Lumi como aplicativo nativo offline no Android, iPhone, iPad ou computador.
               </p>
-              <PWAInstallButton />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <PWAInstallButton />
+                <button
+                  type="button"
+                  onClick={() => setTab('widget')}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 min-h-[44px] text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  style={{ borderColor: 'var(--border-hairline)' }}
+                >
+                  <Smartphone className="w-4 h-4" aria-hidden="true" />
+                  Configurar Widget iPhone
+                </button>
+              </div>
             </div>
           </div>
+        )}
+
+        {tab === 'widget' && (
+          <IPhoneWidgetStudio
+            onOpenWidgetMode={
+              onOpenWidgetMode
+                ? () => {
+                    onClose();
+                    onOpenWidgetMode();
+                  }
+                : undefined
+            }
+          />
         )}
 
         {tab === 'guia' && (
           <div className="space-y-4 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             <div className="space-y-1">
               <h3 className="text-base font-semibold font-display" style={{ color: 'var(--text-primary)' }}>
-                Como o Lume protege sua atenção
+                Como o Lumi protege sua atenção
               </h3>
               <p>
                 1. <strong>Um passo por vez:</strong> o Bloco Agora exibe apenas a próxima ação, reduzindo paralisia de decisão.

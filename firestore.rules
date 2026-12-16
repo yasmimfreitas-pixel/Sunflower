@@ -49,7 +49,7 @@ service cloud.firestore {
           'theme', 'accentColor', 'fontFamily', 'fontScale',
           'highContrast', 'reducedMotion', 'workStartHour', 'workEndHour',
           'focusMinutes', 'showTimelineWidget', 'showHabitsWidget',
-          'shiftDays', 'studyRoutineNote', 'personalRoutineNote'
+          'shiftDays', 'studyRoutineNote', 'personalRoutineNote', 'gymWeeklyGoal', 'profileAvatar'
         ])
         && s.theme in ['light', 'dark', 'system']
         && s.accentColor in ['sage', 'ocean', 'amber', 'lavender']
@@ -65,7 +65,17 @@ service cloud.firestore {
         && s.shiftDays is list && s.shiftDays.size() <= 7
         && (s.shiftDays.size() == 0 || (s.shiftDays[0] is int && s.shiftDays[0] >= 0 && s.shiftDays[0] <= 6))
         && s.studyRoutineNote is string && s.studyRoutineNote.size() <= 160
-        && s.personalRoutineNote is string && s.personalRoutineNote.size() <= 160;
+        && s.personalRoutineNote is string && s.personalRoutineNote.size() <= 160
+        && (!('gymWeeklyGoal' in s) || (s.gymWeeklyGoal is int && s.gymWeeklyGoal >= 1 && s.gymWeeklyGoal <= 7))
+        && (!('profileAvatar' in s) || (
+          s.profileAvatar is string
+          && s.profileAvatar.size() <= 80000
+          && (
+            s.profileAvatar == ''
+            || s.profileAvatar.matches('^ghost:(daisy|sparkle|mood|reading|study|shift|gym)$')
+            || s.profileAvatar.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+          )
+        ));
     }
 
     function isValidUserProfile(data, userId) {
@@ -159,7 +169,9 @@ service cloud.firestore {
           'ownerId', 'dateKey', 'energyCheckIn', 'habits', 'routineXpAwarded',
           'moodMetrics', 'focusMinutesTotal', 'pomodoroCycles',
           'waterCups', 'waterGoalCups', 'medicationsTaken',
-          'sleepHours', 'sleepGoalHours', 'quickMood', 'createdAt', 'updatedAt'
+          'sleepHours', 'sleepGoalHours', 'quickMood',
+          'gymDone', 'gymRestDay', 'gymType', 'gymMinutes', 'gymNote', 'gymXpAwarded',
+          'createdAt', 'updatedAt'
         ])
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
@@ -181,6 +193,12 @@ service cloud.firestore {
         && (!('sleepHours' in data) || (data.sleepHours is number && data.sleepHours >= 0 && data.sleepHours <= 16))
         && (!('sleepGoalHours' in data) || (data.sleepGoalHours is int && data.sleepGoalHours >= 4 && data.sleepGoalHours <= 12))
         && (!('quickMood' in data) || data.quickMood in ['excellent', 'good', 'normal', 'low', 'overloaded', ''])
+        && (!('gymDone' in data) || data.gymDone is bool)
+        && (!('gymRestDay' in data) || data.gymRestDay is bool)
+        && (!('gymType' in data) || data.gymType in ['upper', 'lower', 'full', 'cardio', 'mobility', 'other', ''])
+        && (!('gymMinutes' in data) || (data.gymMinutes is int && data.gymMinutes >= 0 && data.gymMinutes <= 300))
+        && (!('gymNote' in data) || (data.gymNote is string && data.gymNote.size() <= 140))
+        && (!('gymXpAwarded' in data) || data.gymXpAwarded is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -235,12 +253,24 @@ service cloud.firestore {
 
     function isValidPersonalMedication(data, userId) {
       return data.keys().hasAll(['ownerId', 'name', 'time', 'note', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'time', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'time', 'note',
+          'repeatMode', 'repeatDays', 'intervalDays', 'startDate',
+          'createdAt', 'updatedAt'
+        ])
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.time is string && data.time.size() >= 5 && data.time.size() <= 8 && data.time.matches('^\\d{2}:\\d{2}$')
         && data.note is string && data.note.size() <= 120
+        && (!('repeatMode' in data) || data.repeatMode in ['daily', 'weekdays', 'interval', 'as_needed'])
+        && (!('repeatDays' in data) || (
+          data.repeatDays is list
+          && data.repeatDays.size() <= 7
+          && (data.repeatDays.size() == 0 || (data.repeatDays[0] is int && data.repeatDays[0] >= 0 && data.repeatDays[0] <= 6))
+        ))
+        && (!('intervalDays' in data) || (data.intervalDays is int && data.intervalDays >= 1 && data.intervalDays <= 90))
+        && (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 16 && data.startDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -402,6 +432,9 @@ service cloud.firestore {
             ||
             // Action: Update quick ghost mood and mood habit status
             incoming().diff(existing()).affectedKeys().hasOnly(['quickMood', 'habits', 'routineXpAwarded', 'updatedAt'])
+            ||
+            // Action: Update gym habit tracker log
+            incoming().diff(existing()).affectedKeys().hasOnly(['gymDone', 'gymRestDay', 'gymType', 'gymMinutes', 'gymNote', 'gymXpAwarded', 'updatedAt'])
           );
 
         allow delete: if isValidId(userId) && isValidId(dateKey) && isVerifiedUser() && isOwner(userId);
@@ -498,7 +531,9 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'time', 'note', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'time', 'note', 'repeatMode', 'repeatDays', 'intervalDays', 'startDate', 'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && isValidId(medId) && isVerifiedUser() && isOwner(userId);
       }

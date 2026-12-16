@@ -13,10 +13,11 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useCopilot } from '../lib/store';
+import { getTodayDateKey, isMedicationScheduledForDate, useCopilot } from '../lib/store';
 import type { EnergyCheckIn, TaskItem } from '../types/app';
 import { FoodDiaryModal, getMealTypeLabel } from './FoodDiaryModal';
 import { CuteGhostIcon, type GhostVariant } from './GhostIcons';
+import { GymHabitTracker } from './GymHabitTracker';
 import { MedicationsModal } from './MedicationsModal';
 
 const ENERGY_META: Record<
@@ -320,52 +321,128 @@ export const NowDashboardView: React.FC<{ onChangeEnergy: () => void }> = ({ onC
   const remainingTaskMin = Math.max(0, Math.ceil((estimatedTotalSec - spentTotalSec) / 60));
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-8 py-6 sm:py-10 space-y-8 pb-28 md:pb-12">
-      {/* Compact Today + Time Blindness Header */}
+    <div className="mx-auto max-w-5xl px-4 sm:px-8 py-4 sm:py-6 space-y-6 pb-28 md:pb-12">
+      {/* Compact Structured Today + Time Blindness Header */}
       <section
         aria-label="Resumo do dia e linha de tempo"
-        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b"
-        style={{ borderColor: 'var(--border-hairline)' }}
+        className="rounded-2xl border overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-12"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-hairline)',
+        }}
       >
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
-            <span>
-              {new Intl.DateTimeFormat('pt-BR', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-              }).format(nowClock)}
-            </span>
-            <span aria-hidden="true">·</span>
+        {/* Left Structured Data Cells: Date, XP, Current Emotion & Compact Guidance */}
+        <div className="md:col-span-8 flex flex-col justify-between">
+          <div
+            className="grid grid-cols-12 divide-y sm:divide-y-0 sm:divide-x"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            {/* Date Cell */}
+            <div
+              className="col-span-7 sm:col-span-5 px-3.5 py-2.5 flex flex-col justify-center"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <span
+                className="text-[11px] font-medium capitalize leading-tight"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(nowClock)}
+              </span>
+              <span className="text-sm sm:text-[15px] font-semibold font-display tracking-tight truncate">
+                {new Intl.DateTimeFormat('pt-BR', {
+                  day: 'numeric',
+                  month: 'long',
+                }).format(nowClock)}
+              </span>
+            </div>
+
+            {/* XP Cell (shares top row with Date on mobile) */}
+            <div
+              className="col-span-5 sm:col-span-2 sm:order-3 px-3.5 py-2.5 border-l sm:border-l-0 flex flex-col justify-center items-end sm:items-start"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <span
+                className="text-[11px] font-medium leading-tight"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                XP
+              </span>
+              <span className="text-sm font-semibold font-mono tabular-nums">
+                {profile.xp}
+              </span>
+            </div>
+
+            {/* Interactive Current Emotion / Energy Cell */}
             <button
               type="button"
               onClick={onChangeEnergy}
-              className="underline decoration-dotted underline-offset-4 hover:opacity-80 min-h-[32px] inline-flex items-center gap-1.5"
+              aria-label={`Emoção de agora: ${energyInfo ? energyInfo.label : 'Definir'}. Toque para alterar.`}
+              className="col-span-12 sm:col-span-5 sm:order-2 px-3.5 py-2 min-h-[46px] flex items-center gap-2.5 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+              style={{ borderColor: 'var(--border-hairline)' }}
             >
-              {energyInfo && <CuteGhostIcon variant={energyInfo.ghost} className="w-5 h-5" />}
-              <span>Energia: {energyInfo ? energyInfo.label : 'Definir'}</span>
+              <CuteGhostIcon
+                variant={energyInfo ? energyInfo.ghost : 'daisy'}
+                className="w-6 h-6 shrink-0"
+              />
+              <div className="min-w-0 flex-1 flex sm:block items-baseline justify-between gap-2">
+                <span
+                  className="block text-[11px] font-medium leading-tight"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Emoção agora · Alterar
+                </span>
+                <span
+                  className="block text-sm font-semibold font-display truncate"
+                  style={{ color: 'var(--pink-text)' }}
+                >
+                  {energyInfo ? energyInfo.label : 'Definir'}
+                </span>
+              </div>
             </button>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums font-medium">{profile.xp} XP</span>
           </div>
 
           {energyInfo && (
-            <p className="text-sm max-w-xl" style={{ color: 'var(--text-secondary)' }}>
+            <div
+              className="px-3.5 py-1.5 border-t text-xs leading-snug"
+              style={{
+                backgroundColor: 'var(--bg-pink-soft)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--pink-text)',
+              }}
+            >
               {energyInfo.banner}
-            </p>
+            </div>
           )}
         </div>
 
-        {/* Big Clock & Day Progress (Time Blindness) */}
-        <div className="flex items-center gap-5 shrink-0">
-          <div className="w-36 space-y-1.5">
-            <div className="flex justify-between text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+        {/* Right Contrasting Time & Day Progress Panel (Compact Single-Row) */}
+        <div
+          className="md:col-span-4 px-4 py-2.5 sm:px-5 flex flex-row items-center justify-between gap-3 border-t md:border-t-0 md:border-l"
+          style={{
+            backgroundColor: 'var(--accent)',
+            color: 'var(--accent-fg)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <div>
+            <span className="block text-[11px] font-medium opacity-85 leading-tight">
+              Agora
+            </span>
+            <div className="text-2xl sm:text-[28px] font-bold tracking-tight font-mono tabular-nums leading-none">
+              {formatClock(nowClock)}
+            </div>
+          </div>
+
+          <div className="w-28 sm:w-32 space-y-1 shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-medium font-mono tabular-nums opacity-90">
               <span>Dia</span>
               <span>{dayProgressPercent}%</span>
             </div>
             <div
               className="h-2 w-full rounded-full overflow-hidden"
-              style={{ backgroundColor: 'var(--bg-subtle)' }}
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--accent-fg) 22%, transparent)',
+              }}
               role="progressbar"
               aria-valuenow={dayProgressPercent}
               aria-valuemin={0}
@@ -374,13 +451,11 @@ export const NowDashboardView: React.FC<{ onChangeEnergy: () => void }> = ({ onC
             >
               <div
                 className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${dayProgressPercent}%`, backgroundColor: 'var(--accent)' }}
+                style={{
+                  width: `${dayProgressPercent}%`,
+                  backgroundColor: 'var(--accent-fg)',
+                }}
               />
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-3xl sm:text-4xl font-semibold tracking-tight font-mono tabular-nums">
-              {formatClock(nowClock)}
             </div>
           </div>
         </div>
@@ -703,7 +778,7 @@ export const NowDashboardView: React.FC<{ onChangeEnergy: () => void }> = ({ onC
           <div className="flex items-center justify-between gap-4">
             <div>
               <h3 id="priorities-heading" className="text-lg font-semibold font-display">
-                3 Prioridades de Hoje
+                Prioridades de Hoje
               </h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                 {priorityTasks.length} de 3 preenchidas · menos decisões, mais paz
@@ -850,14 +925,20 @@ export const NowDashboardView: React.FC<{ onChangeEnergy: () => void }> = ({ onC
               {(() => {
                 const medsChecked = todayLog.habits.medication;
                 const takenIds = todayLog.medicationsTaken || [];
-                const takenCount = medications.filter((m) => takenIds.includes(m.id)).length;
+                const todayKey = getTodayDateKey();
+                const scheduledToday = medications.filter((m) =>
+                  isMedicationScheduledForDate(m, todayKey)
+                );
+                const takenCount = scheduledToday.filter((m) => takenIds.includes(m.id)).length;
                 const scheduleHint =
-                  medications.length > 0
-                    ? `${takenCount}/${medications.length} hoje · ${medications
+                  medications.length === 0
+                    ? 'Adicionar horários e repetição'
+                    : scheduledToday.length > 0
+                    ? `${takenCount}/${scheduledToday.length} hoje · ${scheduledToday
                         .slice(0, 2)
                         .map((m) => m.time)
-                        .join(', ')}${medications.length > 2 ? '…' : ''}`
-                    : 'Adicionar horários';
+                        .join(', ')}${scheduledToday.length > 2 ? '…' : ''}`
+                    : `${medications.length} salvos · nenhum obrigatório hoje`;
                 return (
                   <div
                     className="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 min-h-[52px] transition-colors"
@@ -1373,6 +1454,9 @@ export const NowDashboardView: React.FC<{ onChangeEnergy: () => void }> = ({ onC
           </section>
         )}
       </div>
+
+      {/* Gym Habit Tracker */}
+      <GymHabitTracker />
 
       <MedicationsModal open={medsModalOpen} onClose={() => setMedsModalOpen(false)} />
       <FoodDiaryModal open={foodModalOpen} onClose={() => setFoodModalOpen(false)} />

@@ -1,7 +1,7 @@
-# Arquitetura do Sistema — Lume Copiloto Neurodivergente
+# Arquitetura do Sistema — Lumi Copiloto Neurodivergente
 
 ## 1. Visão Geral da Arquitetura
-O **Lume** é um Progressive Web App (PWA) *offline-first* construído com React 19, TypeScript, Tailwind CSS v4, Express + `@google/genai` (no servidor) e Firebase (Authentication + Cloud Firestore com cache local persistente em IndexedDB).
+O **Lumi** é um Progressive Web App (PWA) *offline-first* construído com React 19, TypeScript, Tailwind CSS v4, Express + `@google/genai` (no servidor) e Firebase (Authentication + Cloud Firestore com cache local persistente em IndexedDB).
 
 ```
 ┌──────────────────────────────────────────────────────────┐

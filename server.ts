@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -26,9 +28,77 @@ function getGenAIClient(): GoogleGenAI {
 }
 
 const SYSTEM_INSTRUCTION_PT =
-  'Você é o Lume, um copiloto cognitivo gentil e baseado em evidências para adultos com TDAH, cegueira temporal e ciclotimia (incluindo rotina médica). ' +
+  'Você é o Lumi, um copiloto cognitivo gentil e baseado em evidências para adultos com TDAH, cegueira temporal e ciclotimia (incluindo rotina médica). ' +
   'Nunca use linguagem punitiva, cobranças ou culpa. Seja extremamente conciso, prático e acolhedor em português do Brasil. ' +
   'Quebre barreiras de iniciação transformando demandas grandes em micro-passos concretos de 2 a 15 minutos.';
+
+const WIDGET_SNAPSHOT_FILE = path.join(os.tmpdir(), 'lumi-widget-snapshots.json');
+const WIDGET_TOKEN_RE = /^[a-zA-Z0-9_-]{16,64}$/;
+const MAX_WIDGET_SNAPSHOTS = 500;
+
+interface WidgetSnapshotPriority {
+  title: string;
+  completed: boolean;
+}
+
+interface WidgetSnapshot {
+  dateKey: string;
+  energyCheckIn: string;
+  energyLabel: string;
+  priorities: WidgetSnapshotPriority[];
+  waterCups: number;
+  waterGoalCups: number;
+  medsTaken: number;
+  medsTotal: number;
+  nextMed: { name: string; time: string } | null;
+  gymDone: boolean;
+  gymWeeklyDone: number;
+  gymWeeklyGoal: number;
+  updatedAt: string;
+}
+
+const widgetSnapshots = new Map<string, WidgetSnapshot>();
+
+function loadWidgetSnapshotsFromDisk(): void {
+  try {
+    if (!fs.existsSync(WIDGET_SNAPSHOT_FILE)) return;
+    const raw = fs.readFileSync(WIDGET_SNAPSHOT_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, WidgetSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return;
+    for (const [token, snap] of Object.entries(parsed)) {
+      if (WIDGET_TOKEN_RE.test(token) && snap && typeof snap === 'object') {
+        widgetSnapshots.set(token, snap);
+      }
+    }
+  } catch {
+    // Ignore corrupt cache file on boot
+  }
+}
+
+function saveWidgetSnapshotsToDisk(): void {
+  try {
+    const obj: Record<string, WidgetSnapshot> = {};
+    for (const [k, v] of widgetSnapshots.entries()) {
+      obj[k] = v;
+    }
+    fs.writeFileSync(WIDGET_SNAPSHOT_FILE, JSON.stringify(obj), 'utf8');
+  } catch {
+    // Non-fatal persistence error
+  }
+}
+
+function clampStr(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+loadWidgetSnapshotsFromDisk();
 
 async function startServer() {
   const app = express();
@@ -36,6 +106,79 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get('/api/widget/:token', (req, res) => {
+    const token = req.params.token;
+    if (!WIDGET_TOKEN_RE.test(token)) {
+      res.status(400).json({ ready: false, error: 'Token de widget inválido.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const snapshot = widgetSnapshots.get(token);
+    if (!snapshot) {
+      res.status(404).json({
+        ready: false,
+        error: 'Nenhum dado sincronizado ainda. Abra o Lumi para atualizar o widget.',
+      });
+      return;
+    }
+    res.json({ ready: true, ...snapshot });
+  });
+
+  app.post('/api/widget/:token', (req, res) => {
+    const token = req.params.token;
+    if (!WIDGET_TOKEN_RE.test(token)) {
+      res.status(400).json({ error: 'Token de widget inválido.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawPriorities = Array.isArray(body.priorities) ? body.priorities : [];
+    const priorities: WidgetSnapshotPriority[] = rawPriorities
+      .slice(0, 3)
+      .map((item) => {
+        const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          title: clampStr(obj.title, 90),
+          completed: Boolean(obj.completed),
+        };
+      })
+      .filter((p) => p.title.length > 0);
+
+    const rawNextMed =
+      body.nextMed && typeof body.nextMed === 'object'
+        ? (body.nextMed as Record<string, unknown>)
+        : null;
+    const nextMedName = rawNextMed ? clampStr(rawNextMed.name, 60) : '';
+    const nextMedTime = rawNextMed ? clampStr(rawNextMed.time, 8) : '';
+
+    const snapshot: WidgetSnapshot = {
+      dateKey: /^\d{4}-\d{2}-\d{2}$/.test(String(body.dateKey || ''))
+        ? String(body.dateKey)
+        : new Date().toISOString().slice(0, 10),
+      energyCheckIn: clampStr(body.energyCheckIn, 24),
+      energyLabel: clampStr(body.energyLabel, 40) || 'Check-in pendente',
+      priorities,
+      waterCups: clampInt(body.waterCups, 0, 30, 0),
+      waterGoalCups: clampInt(body.waterGoalCups, 1, 20, 8),
+      medsTaken: clampInt(body.medsTaken, 0, 25, 0),
+      medsTotal: clampInt(body.medsTotal, 0, 25, 0),
+      nextMed: nextMedName ? { name: nextMedName, time: nextMedTime } : null,
+      gymDone: Boolean(body.gymDone),
+      gymWeeklyDone: clampInt(body.gymWeeklyDone, 0, 7, 0),
+      gymWeeklyGoal: clampInt(body.gymWeeklyGoal, 1, 7, 3),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (widgetSnapshots.size >= MAX_WIDGET_SNAPSHOTS && !widgetSnapshots.has(token)) {
+      const oldestKey = widgetSnapshots.keys().next().value;
+      if (oldestKey) widgetSnapshots.delete(oldestKey);
+    }
+    widgetSnapshots.set(token, snapshot);
+    saveWidgetSnapshotsToDisk();
+    res.json({ ok: true, updatedAt: snapshot.updatedAt });
   });
 
   app.post('/api/ai/organize-dump', async (req, res) => {
@@ -269,7 +412,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Lume server running on http://0.0.0.0:${PORT}`);
+    console.log(`Lumi server running on http://0.0.0.0:${PORT}`);
   });
 }
 

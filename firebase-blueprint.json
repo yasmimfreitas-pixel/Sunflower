@@ -35,7 +35,7 @@
         },
         "settings": {
           "type": "object",
-          "description": "Personalization and accessibility configuration."
+          "description": "Personalization, accessibility, and profile avatar configuration."
         },
         "createdAt": {
           "type": "string",
@@ -218,6 +218,32 @@
           "enum": ["excellent", "good", "normal", "low", "overloaded", ""],
           "description": "Quick mood selection via cute ghost icons."
         },
+        "gymDone": {
+          "type": "boolean",
+          "description": "Whether a gym workout was completed on this date."
+        },
+        "gymRestDay": {
+          "type": "boolean",
+          "description": "Whether this date was logged as an intentional active rest day."
+        },
+        "gymType": {
+          "type": "string",
+          "enum": ["upper", "lower", "full", "cardio", "mobility", "other", ""],
+          "description": "Workout focus category."
+        },
+        "gymMinutes": {
+          "type": "integer",
+          "description": "Workout duration in minutes (0-300)."
+        },
+        "gymNote": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Optional short note about the workout."
+        },
+        "gymXpAwarded": {
+          "type": "boolean",
+          "description": "Whether daily gym XP was already awarded."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -351,6 +377,25 @@
         "note": {
           "type": "string",
           "maxLength": 120
+        },
+        "repeatMode": {
+          "type": "string",
+          "enum": ["daily", "weekdays", "interval", "as_needed"],
+          "description": "Automatic repeat cadence."
+        },
+        "repeatDays": {
+          "type": "array",
+          "description": "Days of week (0-6) when repeatMode is weekdays."
+        },
+        "intervalDays": {
+          "type": "integer",
+          "description": "Interval in days (2-90) when repeatMode is interval."
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Anchor date YYYY-MM-DD for interval repeat."
         },
         "createdAt": {
           "type": "string",

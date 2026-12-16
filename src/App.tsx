@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Monitor,
+  Moon,
   Settings,
+  Smartphone,
+  Sun,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -11,16 +15,24 @@ import { DailyCheckInScreen } from './components/DailyCheckInScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CuteGhostIcon, type GhostVariant } from './components/GhostIcons';
 import { GoogleLoginScreen } from './components/GoogleLoginScreen';
+import { IPhoneWidgetView } from './components/IPhoneWidgetView';
 import { MedicalShiftView } from './components/MedicalShiftView';
 import { MoodAnalyticsView } from './components/MoodAnalyticsView';
 import { NowDashboardView } from './components/NowDashboardView';
 import { PrioritySwapModal } from './components/PrioritySwapModal';
+import { ProfileAvatar } from './components/ProfileAvatar';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReadingView } from './components/ReadingView';
-import { SettingsAndDocsModal } from './components/SettingsAndDocsModal';
+import { SettingsAndDocsModal, type SettingsTab } from './components/SettingsAndDocsModal';
 import { StudyFocusView } from './components/StudyFocusView';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { CopilotProvider, useCopilot } from './lib/store';
+import {
+  buildWidgetSnapshot,
+  getOrCreateWidgetToken,
+  isWidgetSyncEnabled,
+  pushWidgetSnapshot,
+} from './lib/widgetSync';
 import type { AppView } from './types/app';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
@@ -28,18 +40,69 @@ const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 function LumeShell() {
   const {
     profile,
+    tasks,
     todayLog,
+    medications,
+    historyLogs,
     welcomeBackBanner,
     dismissWelcomeBackBanner,
     nudgeToast,
+    updateProfileAndSettings,
   } = useCopilot();
 
   const isOnline = useOnlineStatus();
   const [activeView, setActiveView] = useState<AppView>('agora');
   const [forceCheckIn, setForceCheckIn] = useState(false);
-  const [brainDumpOpen, setBrainDumpOpen] = useState(false);
+  const [widgetMode, setWidgetMode] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('view') === 'widget';
+    } catch {
+      return false;
+    }
+  });
+  const [brainDumpOpen, setBrainDumpOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('action') === 'braindump';
+    } catch {
+      return false;
+    }
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('prefs');
   const [isScrolled, setIsScrolled] = useState(false);
+
+  const toggleWidgetMode = (enabled: boolean) => {
+    setWidgetMode(enabled);
+    try {
+      const url = new URL(window.location.href);
+      if (enabled) {
+        url.searchParams.set('view', 'widget');
+      } else {
+        url.searchParams.delete('view');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore URL update errors
+    }
+  };
+
+  useEffect(() => {
+    if (!isWidgetSyncEnabled() || !isOnline) return;
+    const timer = setTimeout(() => {
+      const token = getOrCreateWidgetToken();
+      const snapshot = buildWidgetSnapshot({
+        todayLog,
+        tasks,
+        medications,
+        historyLogs,
+        settings: profile.settings,
+      });
+      void pushWidgetSnapshot(token, snapshot).catch(() => {
+        // Silent retry on next state update
+      });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [isOnline, todayLog, tasks, medications, historyLogs, profile.settings]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -65,6 +128,49 @@ function LumeShell() {
 
   const currentNavItem = navItems.find((item) => item.id === activeView) ?? navItems[0];
   const headerGhost: GhostVariant = needsCheckIn ? 'daisy' : currentNavItem.ghost;
+
+  const cycleTheme = () => {
+    const order = ['light', 'dark', 'system'] as const;
+    const idx = order.indexOf(profile.settings.theme);
+    const nextTheme = order[(idx + 1) % order.length];
+    void updateProfileAndSettings(profile.displayName, {
+      ...profile.settings,
+      theme: nextTheme,
+    });
+  };
+
+  const themeLabel =
+    profile.settings.theme === 'light'
+      ? 'Claro'
+      : profile.settings.theme === 'dark'
+      ? 'Escuro'
+      : 'Sistema';
+
+  if (widgetMode) {
+    return (
+      <MotionConfig reducedMotion={profile.settings.reducedMotion ? 'always' : 'user'}>
+        <IPhoneWidgetView
+          onOpenFullApp={() => toggleWidgetMode(false)}
+          onOpenBrainDump={() => setBrainDumpOpen(true)}
+        />
+        {nudgeToast && (
+          <div
+            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 shadow-lg text-sm font-medium flex items-center gap-3"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--accent)',
+            }}
+            role="status"
+            aria-live="polite"
+          >
+            <CuteGhostIcon variant="sparkle" className="w-6 h-6 shrink-0" />
+            <span>{nudgeToast}</span>
+          </div>
+        )}
+        <BrainDumpModal open={brainDumpOpen} onClose={() => setBrainDumpOpen(false)} />
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion={profile.settings.reducedMotion ? 'always' : 'user'}>
@@ -108,7 +214,7 @@ function LumeShell() {
                   <CuteGhostIcon variant={headerGhost} className="w-7 h-7" />
                 </motion.span>
               </AnimatePresence>
-              <span>Lume</span>
+              <span>Lumi</span>
             </button>
 
             {/* Mobile Dynamic Active Section Title */}
@@ -174,24 +280,68 @@ function LumeShell() {
               })}
             </nav>
 
-            {/* Zone 3: Single Primary Action (+ conditional PWA install) */}
+            {/* Zone 3: Quick Theme Symbol + Primary Action (+ conditional PWA install) */}
             <div className="col-start-3 flex items-center justify-self-end gap-2 shrink-0">
               <PWAInstallButton compact />
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
-                aria-label="Abrir ajustes"
-                className="group inline-flex items-center gap-2 rounded-xl border px-3 sm:px-3.5 py-2 min-h-[40px] text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5 whitespace-nowrap shrink-0 transition-colors duration-150"
+                onClick={cycleTheme}
+                aria-label={`Alternar tema (atual: ${themeLabel})`}
+                title={`Tema: ${themeLabel}`}
+                className="inline-flex items-center justify-center rounded-xl border w-10 h-10 min-h-[40px] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors duration-150"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   borderColor: 'var(--border-hairline)',
                 }}
               >
-                <Settings
-                  className="w-4 h-4 transition-transform duration-200 group-hover:rotate-45"
-                  aria-hidden="true"
+                {profile.settings.theme === 'light' ? (
+                  <Sun className="w-4 h-4" aria-hidden="true" />
+                ) : profile.settings.theme === 'dark' ? (
+                  <Moon className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Monitor className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsInitialTab('widget');
+                  setSettingsOpen(true);
+                }}
+                aria-label="Criar widget para iPhone"
+                title="Widget para iPhone"
+                className="inline-flex items-center justify-center rounded-xl border w-10 h-10 min-h-[40px] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors duration-150"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-hairline)',
+                }}
+              >
+                <Smartphone className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsInitialTab('prefs');
+                  setSettingsOpen(true);
+                }}
+                aria-label="Abrir ajustes e perfil"
+                className="group inline-flex items-center gap-2 rounded-xl border pl-2 pr-2.5 sm:pr-3.5 py-1.5 min-h-[40px] text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5 whitespace-nowrap shrink-0 transition-colors duration-150"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-hairline)',
+                }}
+              >
+                <ProfileAvatar
+                  avatar={profile.settings.profileAvatar || ''}
+                  alt={`Perfil de ${profile.displayName}`}
+                  className="w-6 h-6"
+                  iconClassName="w-4 h-4"
                 />
                 <span className="hidden sm:inline">Ajustes</span>
+                <Settings
+                  className="w-3.5 h-3.5 opacity-70 transition-transform duration-200 group-hover:rotate-45"
+                  aria-hidden="true"
+                />
               </button>
             </div>
           </div>
@@ -356,7 +506,12 @@ function LumeShell() {
         {/* Modals */}
         <BrainDumpModal open={brainDumpOpen} onClose={() => setBrainDumpOpen(false)} />
         <PrioritySwapModal />
-        <SettingsAndDocsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <SettingsAndDocsModal
+          open={settingsOpen}
+          initialTab={settingsInitialTab}
+          onClose={() => setSettingsOpen(false)}
+          onOpenWidgetMode={() => toggleWidgetMode(true)}
+        />
       </div>
     </MotionConfig>
   );

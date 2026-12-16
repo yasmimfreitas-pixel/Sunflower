@@ -23,6 +23,8 @@ export const BLUEPRINT_LIMITS = {
   MED_NAME_MAX: 80,
   MED_NOTE_MAX: 120,
   MED_TAKEN_ARRAY_MAX: 25,
+  MED_INTERVAL_MIN: 2,
+  MED_INTERVAL_MAX: 90,
   WATER_GOAL_MIN: 1,
   WATER_GOAL_MAX: 20,
   WATER_CUPS_MAX: 30,
@@ -31,15 +33,21 @@ export const BLUEPRINT_LIMITS = {
   SLEEP_HOURS_MAX: 16,
   SLEEP_GOAL_MIN: 4,
   SLEEP_GOAL_MAX: 12,
+  GYM_WEEKLY_GOAL_MIN: 1,
+  GYM_WEEKLY_GOAL_MAX: 7,
+  GYM_MINUTES_MAX: 300,
+  GYM_NOTE_MAX: 140,
   ROUTINE_NOTE_MAX: 160,
   TASK_ESTIMATE_MIN: 1,
   TASK_ESTIMATE_MAX: 480,
+  PROFILE_AVATAR_MAX: 80000,
 } as const;
 
 export const XP_REWARDS = {
   TASK: 10,
   PRIORITY: 25,
   ROUTINE: 15,
+  GYM: 20,
   SHIFT: 100,
 } as const;
 
@@ -58,6 +66,8 @@ export interface UserSettings {
   shiftDays: number[];
   studyRoutineNote: string;
   personalRoutineNote: string;
+  gymWeeklyGoal?: number;
+  profileAvatar?: string;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -75,6 +85,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shiftDays: [2, 5],
   studyRoutineNote: 'Revisão clínica gentil em blocos curtos.',
   personalRoutineNote: 'Água ao acordar e pausa sem telas antes de dormir.',
+  gymWeeklyGoal: 3,
+  profileAvatar: '',
 };
 
 export interface UserProfile {
@@ -142,6 +154,8 @@ export const DEFAULT_MOOD_METRICS: MoodMetricsMap = {
   sleepQuality: 3,
 };
 
+export type GymWorkoutType = 'upper' | 'lower' | 'full' | 'cardio' | 'mobility' | 'other' | '';
+
 export interface DailyLog {
   ownerId: string;
   dateKey: string;
@@ -157,6 +171,12 @@ export interface DailyLog {
   sleepHours: number;
   sleepGoalHours: number;
   quickMood: EnergyCheckIn;
+  gymDone?: boolean;
+  gymRestDay?: boolean;
+  gymType?: GymWorkoutType;
+  gymMinutes?: number;
+  gymNote?: string;
+  gymXpAwarded?: boolean;
 }
 
 export interface ShiftChecklistMap {
@@ -201,12 +221,18 @@ export interface ReadingBook {
   notes: string;
 }
 
+export type MedicationRepeatMode = 'daily' | 'weekdays' | 'interval' | 'as_needed';
+
 export interface PersonalMedication {
   id: string;
   ownerId: string;
   name: string;
   time: string;
   note: string;
+  repeatMode?: MedicationRepeatMode;
+  repeatDays?: number[];
+  intervalDays?: number;
+  startDate?: string;
 }
 
 export type MealType = 'breakfast' | 'lunch' | 'snack' | 'dinner' | 'supper';

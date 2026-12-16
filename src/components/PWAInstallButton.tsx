@@ -69,6 +69,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 <li>2. Role para baixo e escolha <strong>Adicionar à Tela de Início</strong>.</li>
                 <li>3. Toque em <strong>Adicionar</strong> para usar offline em tela cheia.</li>
               </ol>
+              <p className="mt-3 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Quer um widget na Tela Inicial do iPhone? Abra <strong>Ajustes &rarr; Widget iPhone</strong> no Lumi.
+              </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}

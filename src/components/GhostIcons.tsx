@@ -18,6 +18,7 @@ export type GhostVariant =
   | 'water'
   | 'food'
   | 'sleep'
+  | 'gym'
   | 'sparkle';
 
 interface CuteGhostIconProps {
@@ -286,6 +287,25 @@ export const CuteGhostIcon: React.FC<CuteGhostIconProps> = ({
         </>
       )}
 
+      {variant === 'gym' && (
+        <>
+          {/* Cute baby-pink sporty headband */}
+          <path
+            d="M11 13.8C13.5 12.6 22.5 12.6 25 13.8"
+            stroke={pink}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <circle cx="14.8" cy="17.2" r="1.2" fill={ink} />
+          <circle cx="21.2" cy="17.2" r="1.2" fill={ink} />
+          <path d="M16.4 20.2C17.2 21 18.8 21 19.6 20.2" stroke={ink} strokeWidth="1.3" strokeLinecap="round" />
+          {/* Tiny baby-blue dumbbell */}
+          <line x1="25.2" y1="22.8" x2="31.2" y2="20.4" stroke={ink} strokeWidth="1.35" strokeLinecap="round" />
+          <rect x="23.8" y="21.3" width="2.4" height="3.2" rx="0.9" transform="rotate(-22 25 22.9)" fill={blue} stroke={ink} strokeWidth="0.9" />
+          <rect x="29.9" y="18.9" width="2.4" height="3.2" rx="0.9" transform="rotate(-22 31.1 20.5)" fill={blue} stroke={ink} strokeWidth="0.9" />
+        </>
+      )}
+
       {variant === 'sparkle' && (
         <>
           <circle cx="14.8" cy="17.2" r="1.2" fill={ink} />
@@ -302,24 +322,66 @@ export const CuteGhostIcon: React.FC<CuteGhostIconProps> = ({
  * Framed oval vignette displaying Yasmim's inspiration illustration
  * (/assets/aistudio/IMG_1641_1e065d04.png) with resilient inline SVG fallback.
  */
-export const ArtworkGhostVignette: React.FC<{ className?: string }> = ({ className = '' }) => {
+export const ArtworkGhostVignette: React.FC<{
+  className?: string;
+  profileAvatar?: string;
+}> = ({ className = '', profileAvatar = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
+  const ghostVariantMap: Record<string, GhostVariant> = {
+    'ghost:daisy': 'daisy',
+    'ghost:sparkle': 'sparkle',
+    'ghost:mood': 'mood',
+    'ghost:reading': 'reading',
+    'ghost:study': 'study',
+    'ghost:shift': 'shift',
+    'ghost:gym': 'gym',
+  };
+
+  const presetVariant = ghostVariantMap[profileAvatar];
+  if (presetVariant) {
+    return (
+      <div
+        className={`relative overflow-hidden rounded-3xl border p-1.5 sm:p-2.5 shadow-sm flex items-center justify-center ${className}`}
+        style={{
+          backgroundColor: '#FAD4DF',
+          borderColor: 'var(--border-hairline)',
+        }}
+      >
+        <div
+          className="w-full h-full rounded-[1.15rem] flex items-center justify-center p-2"
+          style={{ backgroundColor: '#EAF6FA' }}
+        >
+          <CuteGhostIcon variant={presetVariant} className="w-16 h-16 sm:w-20 sm:h-20" />
+        </div>
+      </div>
+    );
+  }
+
+  const isCustomPhoto = profileAvatar.startsWith('data:image/') && !imgFailed;
+  const src = isCustomPhoto
+    ? profileAvatar
+    : `${import.meta.env.BASE_URL}assets/aistudio/IMG_1641_1e065d04.png`;
 
   return (
     <div
-      className={`relative overflow-hidden rounded-[2rem] border p-3 shadow-sm ${className}`}
+      className={`relative overflow-hidden rounded-3xl border p-1.5 sm:p-2.5 shadow-sm ${className}`}
       style={{
         backgroundColor: '#FAD4DF',
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {!imgFailed ? (
+      {!imgFailed || isCustomPhoto ? (
         <img
-          src={`${import.meta.env.BASE_URL}assets/aistudio/IMG_1641_1e065d04.png`}
-          alt="Ilustração de inspiração da Yasmim: fantasminha branco com florzinha amarela emergindo em ondas azuis sob nuvens claras e fundo rosa"
+          src={src}
+          alt={
+            isCustomPhoto
+              ? 'Sua imagem de perfil escolhida'
+              : 'Ilustração de inspiração da Yasmim: fantasminha branco com florzinha amarela emergindo em ondas azuis sob nuvens claras e fundo rosa'
+          }
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover rounded-[1.5rem]"
+          className="w-full h-full object-cover rounded-[1.15rem]"
         />
       ) : (
         <div

@@ -59,10 +59,10 @@ export const MonthlyCalendarView: React.FC = () => {
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [syncingAction, setSyncingAction] = useState(false);
 
-  const loadGoogleEvents = useCallback(async () => {
+  const loadGoogleEvents = useCallback(async (): Promise<boolean> => {
     if (!getCalendarAccessToken()) {
       setHasCalendarAuth(false);
-      return;
+      return false;
     }
     setLoadingEvents(true);
     setCalendarError(null);
@@ -70,14 +70,20 @@ export const MonthlyCalendarView: React.FC = () => {
       const items = await fetchGoogleCalendarMonthEvents(viewYear, viewMonth);
       setGoogleEvents(items);
       setHasCalendarAuth(true);
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'TOKEN_MISSING' || msg === 'TOKEN_EXPIRED') {
         setHasCalendarAuth(false);
         setGoogleEvents([]);
+        if (msg === 'TOKEN_EXPIRED') {
+          setCalendarError('Sua autorização do Google Calendar expirou. Toque em "Sincronizar Google Calendar" para reconectar.');
+        }
       } else {
+        setHasCalendarAuth(Boolean(getCalendarAccessToken()));
         setCalendarError(msg || 'Não foi possível carregar eventos do Google Calendar.');
       }
+      return false;
     } finally {
       setLoadingEvents(false);
     }
@@ -95,9 +101,12 @@ export const MonthlyCalendarView: React.FC = () => {
     try {
       await connectGoogleCalendar();
       setHasCalendarAuth(true);
-      await loadGoogleEvents();
-      showNudge('Google Calendar conectado. Seus compromissos do mês estão visíveis.');
+      const ok = await loadGoogleEvents();
+      if (ok) {
+        showNudge('Google Calendar conectado. Seus compromissos do mês estão visíveis.');
+      }
     } catch (err) {
+      setHasCalendarAuth(false);
       setCalendarError(
         err instanceof Error ? err.message : 'Não foi possível conectar ao Google Calendar.'
       );
@@ -283,9 +292,16 @@ export const MonthlyCalendarView: React.FC = () => {
       </div>
 
       {calendarError && (
-        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+        <div
+          className="rounded-xl border px-4 py-3 text-sm text-red-700 dark:text-red-300"
+          style={{
+            backgroundColor: 'color-mix(in srgb, #ef4444 10%, var(--bg-surface))',
+            borderColor: 'color-mix(in srgb, #ef4444 35%, var(--border-hairline))',
+          }}
+          role="alert"
+        >
           {calendarError}
-        </p>
+        </div>
       )}
 
       {/* Responsive Split: Monthly Grid + Day Focus Panel */}

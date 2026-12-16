@@ -27,6 +27,7 @@ import {
   OperationType,
 } from './firebase';
 import { clearCalendarAccessToken } from './googleCalendar';
+import { sanitizeProfileAvatar } from './avatar';
 import {
   BLUEPRINT_LIMITS,
   DEFAULT_HABITS,
@@ -38,8 +39,10 @@ import {
   type DailyLog,
   type EnergyCheckIn,
   type FoodEntry,
+  type GymWorkoutType,
   type HabitsMap,
   type MealType,
+  type MedicationRepeatMode,
   type MoodMetricsMap,
   type PersonalMedication,
   type ReadingBook,
@@ -79,6 +82,47 @@ function clampString(val: string, max: number): string {
   return val.trim().slice(0, max);
 }
 
+const VALID_REPEAT_MODES: MedicationRepeatMode[] = ['daily', 'weekdays', 'interval', 'as_needed'];
+const VALID_GYM_TYPES: GymWorkoutType[] = ['upper', 'lower', 'full', 'cardio', 'mobility', 'other', ''];
+
+function sanitizeRepeatDays(days: unknown): number[] {
+  if (!Array.isArray(days)) return [];
+  return Array.from(
+    new Set(
+      days
+        .map((d) => Math.round(Number(d)))
+        .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    )
+  ).sort((a, b) => a - b);
+}
+
+export function isMedicationScheduledForDate(med: PersonalMedication, dateKey: string): boolean {
+  const mode: MedicationRepeatMode = med.repeatMode || 'daily';
+  if (mode === 'daily') return true;
+  if (mode === 'as_needed') return false;
+  if (mode === 'weekdays') {
+    const days = sanitizeRepeatDays(med.repeatDays);
+    if (days.length === 0) return true;
+    const dt = new Date(`${dateKey}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) return true;
+    return days.includes(dt.getDay());
+  }
+  if (mode === 'interval') {
+    const interval = Math.max(
+      BLUEPRINT_LIMITS.MED_INTERVAL_MIN,
+      Math.min(BLUEPRINT_LIMITS.MED_INTERVAL_MAX, Math.round(Number(med.intervalDays) || 2))
+    );
+    const anchor = /^\d{4}-\d{2}-\d{2}$/.test(med.startDate || '') ? (med.startDate as string) : dateKey;
+    const targetMs = new Date(`${dateKey}T00:00:00`).getTime();
+    const anchorMs = new Date(`${anchor}T00:00:00`).getTime();
+    if (Number.isNaN(targetMs) || Number.isNaN(anchorMs)) return true;
+    const diffDays = Math.round((targetMs - anchorMs) / (1000 * 60 * 60 * 24));
+    if (diffDays < 0) return false;
+    return diffDays % interval === 0;
+  }
+  return true;
+}
+
 function getAuthErrorCode(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'code' in err) {
     const code = (err as { code?: unknown }).code;
@@ -91,27 +135,35 @@ function getAuthErrorCode(err: unknown): string {
 
 function formatAuthErrorMessage(err: unknown): string {
   const code = getAuthErrorCode(err);
+  const raw = err instanceof Error ? err.message : '';
+  const lower = raw.toLowerCase();
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  if (
+    code === 'auth/unauthorized-domain' ||
+    lower.includes('origin_mismatch') ||
+    lower.includes('javascript') ||
+    lower.includes('unauthorized-domain')
+  ) {
+    return `A origem (${origin || host || 'atual'}) não está autorizada para login Google neste projeto. Se estiver usando GitHub Pages ou outro link, adicione "${host}" em Firebase Authentication > Settings > Authorized domains e "${origin}" nas Origens JavaScript autorizadas no Google Cloud Console, ou use o link principal do app.`;
+  }
 
   switch (code) {
     case 'auth/popup-closed-by-user':
-      return 'A janela de login foi fechada antes de concluir. Tente novamente.';
+      return 'A janela de login foi fechada antes de concluir. Se apareceu erro de origem JavaScript ou domínio não autorizado, confira o endereço abaixo ou tente novamente.';
     case 'auth/cancelled-popup-request':
       return 'Já existe uma tentativa de login em andamento. Aguarde um instante e tente novamente.';
     case 'auth/popup-blocked':
       return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site (no iPhone: Ajustes > Safari > Bloquear Pop-ups) e toque novamente, ou continue no modo local abaixo.';
-    case 'auth/unauthorized-domain':
-      return `Domínio (${host || 'atual'}) ainda não autorizado no Firebase Authentication. Adicione-o em Authentication > Settings > Authorized domains ou entre no modo local abaixo.`;
     case 'auth/network-request-failed':
       return 'Sem conexão no momento para entrar com Google. Você pode continuar no modo local abaixo.';
     case 'auth/operation-not-allowed':
       return 'O login com Google precisa estar ativado em Authentication > Sign-in method no Console do Firebase.';
     case 'auth/operation-not-supported-in-this-environment':
       return 'Este ambiente não oferece suporte a pop-ups de login. Tente abrir no navegador ou use o modo local abaixo.';
-    default: {
-      const raw = err instanceof Error ? err.message : '';
+    default:
       return raw || 'Falha ao entrar com Google. Tente novamente ou continue no modo local.';
-    }
   }
 }
 
@@ -168,6 +220,11 @@ function sanitizeSettings(s: Partial<UserSettings> | undefined): UserSettings {
       merged.personalRoutineNote || '',
       BLUEPRINT_LIMITS.ROUTINE_NOTE_MAX
     ),
+    gymWeeklyGoal: Math.max(
+      BLUEPRINT_LIMITS.GYM_WEEKLY_GOAL_MIN,
+      Math.min(BLUEPRINT_LIMITS.GYM_WEEKLY_GOAL_MAX, Math.round(Number(merged.gymWeeklyGoal ?? 3)))
+    ),
+    profileAvatar: sanitizeProfileAvatar(merged.profileAvatar),
   };
 }
 
@@ -346,6 +403,9 @@ function loadLocalData(): LocalWorkspaceData {
     if (!raw) return buildInitialLocalData();
     const parsed = JSON.parse(raw) as LocalWorkspaceData;
     const today = getTodayDateKey();
+    if (!parsed.dailyLogs || typeof parsed.dailyLogs !== 'object') {
+      parsed.dailyLogs = {};
+    }
     if (!parsed.dailyLogs[today]) {
       parsed.dailyLogs[today] = {
         ownerId: 'local',
@@ -363,18 +423,29 @@ function loadLocalData(): LocalWorkspaceData {
         sleepGoalHours: 8,
         quickMood: '',
       };
-    } else {
-      parsed.dailyLogs[today] = {
-        ...parsed.dailyLogs[today],
-        waterCups: Number(parsed.dailyLogs[today].waterCups || 0),
-        waterGoalCups: Math.max(1, Math.min(20, Number(parsed.dailyLogs[today].waterGoalCups || 8))),
-        medicationsTaken: Array.isArray(parsed.dailyLogs[today].medicationsTaken)
-          ? parsed.dailyLogs[today].medicationsTaken
-          : [],
-        sleepHours: Math.max(0, Math.min(16, Number(parsed.dailyLogs[today].sleepHours || 0))),
-        sleepGoalHours: Math.max(4, Math.min(12, Math.round(Number(parsed.dailyLogs[today].sleepGoalHours || 8)))),
-        quickMood: parsed.dailyLogs[today].quickMood || '',
-      };
+    }
+    if (parsed.profile) {
+      parsed.profile.settings = sanitizeSettings(parsed.profile.settings);
+    }
+    if (parsed.dailyLogs && typeof parsed.dailyLogs === 'object') {
+      for (const k of Object.keys(parsed.dailyLogs)) {
+        const log = parsed.dailyLogs[k];
+        parsed.dailyLogs[k] = {
+          ...log,
+          waterCups: Number(log.waterCups || 0),
+          waterGoalCups: Math.max(1, Math.min(20, Number(log.waterGoalCups || 8))),
+          medicationsTaken: Array.isArray(log.medicationsTaken) ? log.medicationsTaken : [],
+          sleepHours: Math.max(0, Math.min(16, Number(log.sleepHours || 0))),
+          sleepGoalHours: Math.max(4, Math.min(12, Math.round(Number(log.sleepGoalHours || 8)))),
+          quickMood: log.quickMood || '',
+          gymDone: Boolean(log.gymDone),
+          gymRestDay: Boolean(log.gymRestDay),
+          gymType: VALID_GYM_TYPES.includes(log.gymType || '') ? log.gymType || '' : '',
+          gymMinutes: Math.max(0, Math.min(BLUEPRINT_LIMITS.GYM_MINUTES_MAX, Math.round(Number(log.gymMinutes || 0)))),
+          gymNote: typeof log.gymNote === 'string' ? log.gymNote.slice(0, BLUEPRINT_LIMITS.GYM_NOTE_MAX) : '',
+          gymXpAwarded: Boolean(log.gymXpAwarded),
+        };
+      }
     }
     if (Array.isArray(parsed.shiftPatients)) {
       parsed.shiftPatients = parsed.shiftPatients.map((s) => ({
@@ -399,6 +470,13 @@ function loadLocalData(): LocalWorkspaceData {
       parsed.medications = parsed.medications.map((m) => ({
         ...m,
         note: typeof m.note === 'string' ? m.note : '',
+        repeatMode: VALID_REPEAT_MODES.includes(m.repeatMode || 'daily') ? m.repeatMode || 'daily' : 'daily',
+        repeatDays: sanitizeRepeatDays(m.repeatDays),
+        intervalDays: Math.max(
+          BLUEPRINT_LIMITS.MED_INTERVAL_MIN,
+          Math.min(BLUEPRINT_LIMITS.MED_INTERVAL_MAX, Math.round(Number(m.intervalDays || 2)))
+        ),
+        startDate: typeof m.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.startDate) ? m.startDate : today,
       }));
     } else {
       parsed.medications = [];
@@ -480,13 +558,43 @@ export interface CopilotContextValue {
   updateBookNotes: (bookId: string, notes: string) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
   updateWaterIntake: (cups: number, goalCups?: number) => Promise<void>;
-  addMedication: (input: { name: string; time: string; note?: string }) => Promise<void>;
+  addMedication: (input: {
+    name: string;
+    time: string;
+    note?: string;
+    repeatMode?: MedicationRepeatMode;
+    repeatDays?: number[];
+    intervalDays?: number;
+    startDate?: string;
+  }) => Promise<void>;
+  updateMedication: (
+    medId: string,
+    input: {
+      name: string;
+      time: string;
+      note?: string;
+      repeatMode?: MedicationRepeatMode;
+      repeatDays?: number[];
+      intervalDays?: number;
+      startDate?: string;
+    }
+  ) => Promise<void>;
   deleteMedication: (medId: string) => Promise<void>;
   toggleMedicationTakenToday: (medId: string) => Promise<void>;
   addFoodEntry: (input: { mealType: MealType; description: string; time: string }) => Promise<void>;
   deleteFoodEntry: (entryId: string) => Promise<void>;
   updateSleepHours: (hours: number, goalHours?: number) => Promise<void>;
   setQuickMood: (mood: Exclude<EnergyCheckIn, ''>) => Promise<void>;
+  logGymDay: (input: {
+    dateKey?: string;
+    gymDone?: boolean;
+    gymRestDay?: boolean;
+    gymType?: GymWorkoutType;
+    gymMinutes?: number;
+    gymNote?: string;
+  }) => Promise<void>;
+  updateGymWeeklyGoal: (goal: number) => Promise<void>;
+  updateProfileAvatar: (avatar: string) => Promise<void>;
   updateProfileAndSettings: (displayName: string, settings: UserSettings) => Promise<void>;
 }
 
@@ -724,6 +832,15 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 Math.min(BLUEPRINT_LIMITS.SLEEP_GOAL_MAX, Math.round(Number(data.sleepGoalHours || 8)))
               ),
               quickMood: data.quickMood || '',
+              gymDone: Boolean(data.gymDone),
+              gymRestDay: Boolean(data.gymRestDay),
+              gymType: VALID_GYM_TYPES.includes(data.gymType || '') ? data.gymType || '' : '',
+              gymMinutes: Math.max(
+                0,
+                Math.min(BLUEPRINT_LIMITS.GYM_MINUTES_MAX, Math.round(Number(data.gymMinutes || 0)))
+              ),
+              gymNote: typeof data.gymNote === 'string' ? data.gymNote : '',
+              gymXpAwarded: Boolean(data.gymXpAwarded),
             };
           })
         );
@@ -803,6 +920,18 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
               name: data.name,
               time: data.time || '08:00',
               note: typeof data.note === 'string' ? data.note : '',
+              repeatMode: VALID_REPEAT_MODES.includes(data.repeatMode || 'daily')
+                ? (data.repeatMode as MedicationRepeatMode)
+                : 'daily',
+              repeatDays: sanitizeRepeatDays(data.repeatDays),
+              intervalDays: Math.max(
+                BLUEPRINT_LIMITS.MED_INTERVAL_MIN,
+                Math.min(BLUEPRINT_LIMITS.MED_INTERVAL_MAX, Math.round(Number(data.intervalDays || 2)))
+              ),
+              startDate:
+                typeof data.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.startDate)
+                  ? data.startDate
+                  : todayKey,
             };
           })
         );
@@ -923,31 +1052,44 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
     root.setAttribute('data-scale', fontScale);
   }, [profile.settings]);
 
+  const ensureRemoteLogForDate = useCallback(
+    async (targetDateKey: string) => {
+      if (!uid || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateKey)) return;
+      const logRef = doc(db, 'users', uid, 'dailyLogs', targetDateKey);
+      const snap = await getDoc(logRef);
+      if (!snap.exists()) {
+        await setDoc(logRef, {
+          ownerId: uid,
+          dateKey: targetDateKey,
+          energyCheckIn: '',
+          habits: { ...DEFAULT_HABITS },
+          routineXpAwarded: false,
+          moodMetrics: { ...DEFAULT_MOOD_METRICS },
+          focusMinutesTotal: 0,
+          pomodoroCycles: 0,
+          waterCups: 0,
+          waterGoalCups: 8,
+          medicationsTaken: [],
+          sleepHours: 0,
+          sleepGoalHours: 8,
+          quickMood: '',
+          gymDone: false,
+          gymRestDay: false,
+          gymType: '',
+          gymMinutes: 0,
+          gymNote: '',
+          gymXpAwarded: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    },
+    [uid]
+  );
+
   const ensureRemoteTodayLog = useCallback(async () => {
-    if (!uid) return;
-    const logRef = doc(db, 'users', uid, 'dailyLogs', todayKey);
-    const snap = await getDoc(logRef);
-    if (!snap.exists()) {
-      await setDoc(logRef, {
-        ownerId: uid,
-        dateKey: todayKey,
-        energyCheckIn: '',
-        habits: { ...DEFAULT_HABITS },
-        routineXpAwarded: false,
-        moodMetrics: { ...DEFAULT_MOOD_METRICS },
-        focusMinutesTotal: 0,
-        pomodoroCycles: 0,
-        waterCups: 0,
-        waterGoalCups: 8,
-        medicationsTaken: [],
-        sleepHours: 0,
-        sleepGoalHours: 8,
-        quickMood: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  }, [uid, todayKey]);
+    await ensureRemoteLogForDate(todayKey);
+  }, [ensureRemoteLogForDate, todayKey]);
 
   const awardXp = useCallback(
     async (points: number) => {
@@ -1883,11 +2025,33 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const addMedication = useCallback(
-    async (input: { name: string; time: string; note?: string }) => {
+    async (input: {
+      name: string;
+      time: string;
+      note?: string;
+      repeatMode?: MedicationRepeatMode;
+      repeatDays?: number[];
+      intervalDays?: number;
+      startDate?: string;
+    }) => {
       const cleanName = clampString(input.name, BLUEPRINT_LIMITS.MED_NAME_MAX);
       if (!cleanName) return;
       const cleanTime = /^\d{2}:\d{2}$/.test(input.time) ? input.time : '08:00';
       const cleanNote = clampString(input.note || '', BLUEPRINT_LIMITS.MED_NOTE_MAX);
+      const repeatMode: MedicationRepeatMode = VALID_REPEAT_MODES.includes(
+        input.repeatMode || 'daily'
+      )
+        ? (input.repeatMode as MedicationRepeatMode) || 'daily'
+        : 'daily';
+      const repeatDays = repeatMode === 'weekdays' ? sanitizeRepeatDays(input.repeatDays) : [];
+      const intervalDays = Math.max(
+        BLUEPRINT_LIMITS.MED_INTERVAL_MIN,
+        Math.min(BLUEPRINT_LIMITS.MED_INTERVAL_MAX, Math.round(Number(input.intervalDays || 2)))
+      );
+      const startDate =
+        typeof input.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate)
+          ? input.startDate
+          : todayKey;
 
       if (!uid) {
         const med: PersonalMedication = {
@@ -1896,6 +2060,10 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           name: cleanName,
           time: cleanTime,
           note: cleanNote,
+          repeatMode,
+          repeatDays,
+          intervalDays,
+          startDate,
         };
         setLocalData((prev) => ({ ...prev, medications: [...prev.medications, med] }));
         return;
@@ -1908,6 +2076,10 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
           name: cleanName,
           time: cleanTime,
           note: cleanNote,
+          repeatMode,
+          repeatDays,
+          intervalDays,
+          startDate,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1915,7 +2087,78 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         reportFirestoreError(err, OperationType.CREATE, `users/${uid}/medications/${ref.id}`);
       }
     },
-    [uid]
+    [uid, todayKey]
+  );
+
+  const updateMedication = useCallback(
+    async (
+      medId: string,
+      input: {
+        name: string;
+        time: string;
+        note?: string;
+        repeatMode?: MedicationRepeatMode;
+        repeatDays?: number[];
+        intervalDays?: number;
+        startDate?: string;
+      }
+    ) => {
+      const cleanName = clampString(input.name, BLUEPRINT_LIMITS.MED_NAME_MAX);
+      if (!cleanName) return;
+      const cleanTime = /^\d{2}:\d{2}$/.test(input.time) ? input.time : '08:00';
+      const cleanNote = clampString(input.note || '', BLUEPRINT_LIMITS.MED_NOTE_MAX);
+      const repeatMode: MedicationRepeatMode = VALID_REPEAT_MODES.includes(
+        input.repeatMode || 'daily'
+      )
+        ? (input.repeatMode as MedicationRepeatMode) || 'daily'
+        : 'daily';
+      const repeatDays = repeatMode === 'weekdays' ? sanitizeRepeatDays(input.repeatDays) : [];
+      const intervalDays = Math.max(
+        BLUEPRINT_LIMITS.MED_INTERVAL_MIN,
+        Math.min(BLUEPRINT_LIMITS.MED_INTERVAL_MAX, Math.round(Number(input.intervalDays || 2)))
+      );
+      const startDate =
+        typeof input.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate)
+          ? input.startDate
+          : todayKey;
+
+      if (!uid) {
+        setLocalData((prev) => ({
+          ...prev,
+          medications: prev.medications.map((m) =>
+            m.id === medId
+              ? {
+                  ...m,
+                  name: cleanName,
+                  time: cleanTime,
+                  note: cleanNote,
+                  repeatMode,
+                  repeatDays,
+                  intervalDays,
+                  startDate,
+                }
+              : m
+          ),
+        }));
+        return;
+      }
+
+      try {
+        await updateDoc(doc(db, 'users', uid, 'medications', medId), {
+          name: cleanName,
+          time: cleanTime,
+          note: cleanNote,
+          repeatMode,
+          repeatDays,
+          intervalDays,
+          startDate,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/medications/${medId}`);
+      }
+    },
+    [uid, todayKey]
   );
 
   const deleteMedication = useCallback(
@@ -1944,8 +2187,11 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
         exists ? currentTaken.filter((id) => id !== medId) : [...currentTaken, medId]
       ).slice(0, BLUEPRINT_LIMITS.MED_TAKEN_ARRAY_MAX);
 
+      const scheduledToday = medications.filter((m) => isMedicationScheduledForDate(m, todayKey));
       const allMedsDone =
-        medications.length > 0 && medications.every((m) => nextTaken.includes(m.id));
+        scheduledToday.length > 0
+          ? scheduledToday.every((m) => nextTaken.includes(m.id))
+          : nextTaken.length > 0;
       const nextHabits: HabitsMap = {
         ...todayLog.habits,
         medication: allMedsDone,
@@ -2200,6 +2446,121 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [todayLog, uid, todayKey, awardXp, showNudge, ensureRemoteTodayLog]
   );
 
+  const logGymDay = useCallback(
+    async (input: {
+      dateKey?: string;
+      gymDone?: boolean;
+      gymRestDay?: boolean;
+      gymType?: GymWorkoutType;
+      gymMinutes?: number;
+      gymNote?: string;
+    }) => {
+      const targetKey =
+        input.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(input.dateKey) ? input.dateKey : todayKey;
+      const existing = historyLogs.find((l) => l.dateKey === targetKey);
+
+      let nextGymDone = Boolean(existing?.gymDone);
+      let nextGymRestDay = Boolean(existing?.gymRestDay);
+
+      if (input.gymDone === true) {
+        nextGymDone = true;
+        nextGymRestDay = false;
+      } else if (input.gymRestDay === true) {
+        nextGymRestDay = true;
+        nextGymDone = false;
+      } else {
+        if (input.gymDone === false) nextGymDone = false;
+        if (input.gymRestDay === false) nextGymRestDay = false;
+      }
+
+      const rawType = input.gymType !== undefined ? input.gymType : existing?.gymType || '';
+      const nextGymType: GymWorkoutType = VALID_GYM_TYPES.includes(rawType) ? rawType : '';
+      const nextGymMinutes = Math.max(
+        0,
+        Math.min(
+          BLUEPRINT_LIMITS.GYM_MINUTES_MAX,
+          Math.round(Number(input.gymMinutes ?? (existing?.gymMinutes || 0)))
+        )
+      );
+      const nextGymNote = clampString(
+        input.gymNote !== undefined ? input.gymNote : existing?.gymNote || '',
+        BLUEPRINT_LIMITS.GYM_NOTE_MAX
+      );
+
+      const shouldAward = nextGymDone && !existing?.gymXpAwarded;
+      const nextGymXpAwarded = Boolean(existing?.gymXpAwarded) || shouldAward;
+
+      if (!uid) {
+        setLocalData((prev) => {
+          const prevLog: DailyLog = prev.dailyLogs[targetKey] || {
+            ownerId: 'local',
+            dateKey: targetKey,
+            energyCheckIn: '',
+            habits: { ...DEFAULT_HABITS },
+            routineXpAwarded: false,
+            moodMetrics: { ...DEFAULT_MOOD_METRICS },
+            focusMinutesTotal: 0,
+            pomodoroCycles: 0,
+            waterCups: 0,
+            waterGoalCups: 8,
+            medicationsTaken: [],
+            sleepHours: 0,
+            sleepGoalHours: 8,
+            quickMood: '',
+          };
+          return {
+            ...prev,
+            dailyLogs: {
+              ...prev.dailyLogs,
+              [targetKey]: {
+                ...prevLog,
+                gymDone: nextGymDone,
+                gymRestDay: nextGymRestDay,
+                gymType: nextGymType,
+                gymMinutes: nextGymMinutes,
+                gymNote: nextGymNote,
+                gymXpAwarded: nextGymXpAwarded,
+              },
+            },
+          };
+        });
+        if (shouldAward) {
+          await awardXp(XP_REWARDS.GYM);
+          showNudge(`Treino registrado! +${XP_REWARDS.GYM} XP`);
+        } else if (nextGymDone) {
+          showNudge('Treino atualizado com carinho.');
+        } else if (nextGymRestDay) {
+          showNudge('Dia de descanso registrado — recuperar também faz parte.');
+        }
+        return;
+      }
+
+      try {
+        await ensureRemoteLogForDate(targetKey);
+        await updateDoc(doc(db, 'users', uid, 'dailyLogs', targetKey), {
+          gymDone: nextGymDone,
+          gymRestDay: nextGymRestDay,
+          gymType: nextGymType,
+          gymMinutes: nextGymMinutes,
+          gymNote: nextGymNote,
+          gymXpAwarded: nextGymXpAwarded,
+          updatedAt: serverTimestamp(),
+        });
+        if (shouldAward) {
+          await awardXp(XP_REWARDS.GYM);
+          showNudge(`Treino registrado! +${XP_REWARDS.GYM} XP`);
+        } else if (nextGymDone) {
+          showNudge('Treino atualizado com carinho.');
+        } else if (nextGymRestDay) {
+          showNudge('Dia de descanso registrado — recuperar também faz parte.');
+        }
+      } catch (err) {
+        reportFirestoreError(err, OperationType.UPDATE, `users/${uid}/dailyLogs/${targetKey}`);
+      }
+    },
+    [todayKey, historyLogs, uid, awardXp, showNudge, ensureRemoteLogForDate]
+  );
+
   const updateProfileAndSettings = useCallback(
     async (displayName: string, settings: UserSettings) => {
       const cleanName = clampString(displayName, BLUEPRINT_LIMITS.DISPLAY_NAME_MAX) || 'Yasmim';
@@ -2228,6 +2589,31 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     },
     [uid]
+  );
+
+  const updateGymWeeklyGoal = useCallback(
+    async (goal: number) => {
+      const clamped = Math.max(
+        BLUEPRINT_LIMITS.GYM_WEEKLY_GOAL_MIN,
+        Math.min(BLUEPRINT_LIMITS.GYM_WEEKLY_GOAL_MAX, Math.round(goal))
+      );
+      await updateProfileAndSettings(profile.displayName, {
+        ...profile.settings,
+        gymWeeklyGoal: clamped,
+      });
+    },
+    [profile.displayName, profile.settings, updateProfileAndSettings]
+  );
+
+  const updateProfileAvatar = useCallback(
+    async (avatar: string) => {
+      const sanitized = sanitizeProfileAvatar(avatar);
+      await updateProfileAndSettings(profile.displayName, {
+        ...profile.settings,
+        profileAvatar: sanitized,
+      });
+    },
+    [profile.displayName, profile.settings, updateProfileAndSettings]
   );
 
   const value: CopilotContextValue = {
@@ -2278,12 +2664,16 @@ export const CopilotProvider: React.FC<{ children: React.ReactNode }> = ({ child
     deleteBook,
     updateWaterIntake,
     addMedication,
+    updateMedication,
     deleteMedication,
     toggleMedicationTakenToday,
     addFoodEntry,
     deleteFoodEntry,
     updateSleepHours,
     setQuickMood,
+    logGymDay,
+    updateGymWeeklyGoal,
+    updateProfileAvatar,
     updateProfileAndSettings,
   };
 

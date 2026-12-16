@@ -18,8 +18,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: base,
-          name: 'Lume — Copiloto Neurodivergente',
-          short_name: 'Lume',
+          name: 'Lumi — Copiloto Neurodivergente',
+          short_name: 'Lumi',
           description: 'Copiloto do cérebro para TDAH, cegueira temporal, ciclotimia e rotina médica.',
           theme_color: '#FDF2F5',
           background_color: '#FDF2F5',
@@ -48,11 +48,25 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Widget Hoje',
+              short_name: 'Widget',
+              description: 'Abrir resumo rápido e prioridades de hoje',
+              url: `${base}?view=widget`,
+            },
+            {
+              name: 'Brain Dump',
+              short_name: 'Brain Dump',
+              description: 'Esvaziar pensamentos rapidamente',
+              url: `${base}?action=braindump`,
+            },
+          ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -85,8 +99,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

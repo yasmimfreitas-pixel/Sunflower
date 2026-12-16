@@ -50,7 +50,7 @@ export class ErrorBoundary extends React.Component<
               className="w-full rounded-xl py-3 px-4 min-h-[44px] text-sm font-medium"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
-              Recarregar Lume
+              Recarregar Lumi
             </button>
           </div>
         </div>
